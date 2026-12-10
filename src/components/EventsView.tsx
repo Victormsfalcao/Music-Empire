@@ -3,6 +3,17 @@ import { Calendar, Plus, Ticket, Trash2, X } from 'lucide-react';
 import type { CareerState } from '../types';
 import { formatCurrency, formatMonthYear } from '../utils/format';
 
+const EVENT_TYPES: Array<{ id: string; label: string }> = [
+  { id: 'single_show', label: 'Show Individual' },
+  { id: 'national_tour', label: 'Turnê Nacional' },
+  { id: 'international_tour', label: 'Turnê Internacional' },
+  { id: 'world_tour', label: 'Turnê Mundial' },
+  { id: 'residency', label: 'Residência em Cidade' },
+  { id: 'award_show', label: 'Apresentação em Premiação' },
+  { id: 'charity', label: 'Show Beneficente' },
+  { id: 'guest_slot', label: 'Participação Especial' },
+];
+
 interface EventsViewProps {
   state: CareerState;
   onCreateFestival: (payload: any) => Promise<void>;
@@ -54,8 +65,9 @@ export function EventsView({
   // Rival festival submission
   const [rivalArtistId, setRivalArtistId] = useState<number>(roster[0]?.id || 0);
 
-  // Tour form
+  // Tour / Event form
   const [tourArtistId, setTourArtistId] = useState<number>(roster[0]?.id || 0);
+  const [eventType, setEventType] = useState<string>('national_tour');
   const [tourName, setTourName] = useState('');
   const [tourCountries, setTourCountries] = useState('Brasil, Portugal');
   const [tourCities, setTourCities] = useState('São Paulo, Rio de Janeiro, Belo Horizonte, Lisboa');
@@ -64,6 +76,18 @@ export function EventsView({
   const [tourTicketPrice, setTourTicketPrice] = useState(120);
   const [tourStructure, setTourStructure] = useState('Arena');
   const [tourBudget, setTourBudget] = useState(75000);
+  const [selectedSetlist, setSelectedSetlist] = useState<string[]>([]);
+
+  const selectedArtistTracks = useMemo(() => {
+    const aid = tourArtistId || roster[0]?.id;
+    const list: string[] = [];
+    for (const rel of state.releases) {
+      if (rel.main_artist_id === aid && rel.status === 'released') {
+        for (const tr of rel.tracks || []) list.push(tr.title);
+      }
+    }
+    return Array.from(new Set(list));
+  }, [state.releases, tourArtistId, roster]);
 
   // Extra tour show form
   const [extraCity, setExtraCity] = useState('Porto Alegre');
@@ -141,6 +165,7 @@ export function EventsView({
     try {
       await onCreateTour({
         artistId: tourArtistId || roster[0]?.id,
+        eventType,
         name: tourName,
         countries: tourCountries.split(',').map((s) => s.trim()).filter(Boolean),
         cities: tourCities.split(',').map((s) => s.trim()).filter(Boolean),
@@ -151,9 +176,11 @@ export function EventsView({
         ticketPrice: tourTicketPrice,
         showStructure: tourStructure,
         budget: tourBudget,
+        setlist: selectedSetlist,
       });
       setShowNewTour(false);
       setTourName('');
+      setSelectedSetlist([]);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -204,7 +231,7 @@ export function EventsView({
                 tab === 'tours' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              Turnês ({state.tours.length})
+              Shows & Turnês ({state.tours.length})
             </button>
           </div>
 
@@ -232,7 +259,7 @@ export function EventsView({
               className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40 whitespace-nowrap"
             >
               <Plus className="h-4 w-4" />
-              Agendar Turnê
+              Agendar Show / Turnê
             </button>
           )}
         </div>
@@ -382,11 +409,13 @@ export function EventsView({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="text-xs font-medium text-blue-300">
-                        {t.artist_name} · Estrutura {t.show_structure} · Início {formatMonthYear(t.start_year, t.start_month)}
+                        {EVENT_TYPES.find((et) => et.id === t.event_type)?.label || 'Turnê'} · {t.artist_name} ·{' '}
+                        {t.show_structure} · Início {formatMonthYear(t.start_year, t.start_month)}
                       </p>
                       <h3 className="mt-0.5 font-display text-lg font-bold text-white">{t.name}</h3>
                       <p className="text-xs text-slate-400">
-                        Países: {t.countries.join(', ')} · {t.total_shows} datas
+                        Países: {t.countries.join(', ')} · {t.total_shows} data(s)
+                        {t.setlist && t.setlist.length > 0 ? ` · Setlist: ${t.setlist.slice(0, 4).join(', ')}${t.setlist.length > 4 ? '...' : ''}` : ''}
                       </p>
                     </div>
                     <div className="flex items-center gap-4">
@@ -520,7 +549,7 @@ export function EventsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Ingresso Médio (R$)</label>
+                  <label className="block text-xs text-slate-300 mb-1">Ingresso Médio (USD)</label>
                   <input
                     type="number"
                     min={30}
@@ -552,7 +581,7 @@ export function EventsView({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Orçamento Base (R$)</label>
+                  <label className="block text-xs text-slate-300 mb-1">Orçamento Base (USD)</label>
                   <input
                     type="number"
                     min={30000}
@@ -572,7 +601,7 @@ export function EventsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Cota Patrocínio (R$)</label>
+                  <label className="block text-xs text-slate-300 mb-1">Cota Patrocínio (USD)</label>
                   <input
                     type="number"
                     min={0}
@@ -750,7 +779,7 @@ export function EventsView({
                   disabled={busy}
                   className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
                 >
-                  Confirmar Data (R$ 14.000)
+                  Confirmar Data ($14,000)
                 </button>
               </div>
             </form>
@@ -772,10 +801,44 @@ export function EventsView({
               {error && <div className="rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">{error}</div>}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
+                  <label className="block text-xs text-slate-300 mb-1">Formato do Evento</label>
+                  <select
+                    value={eventType}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEventType(val);
+                      if (val === 'single_show' || val === 'award_show' || val === 'charity' || val === 'guest_slot') {
+                        setTourDuration(1);
+                        setTourCities('São Paulo');
+                        setTourCountries('Brasil');
+                        if (val === 'charity') setTourTicketPrice(0);
+                      } else if (val === 'world_tour') {
+                        setTourDuration(4);
+                        setTourCountries('Brasil, EUA, Reino Unido, Japão');
+                        setTourCities('São Paulo, Nova York, Londres, Tóquio');
+                      } else if (val === 'residency') {
+                        setTourDuration(3);
+                        setTourCountries('EUA');
+                        setTourCities('Las Vegas Noite 1, Las Vegas Noite 2, Las Vegas Noite 3');
+                      }
+                    }}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
+                  >
+                    {EVENT_TYPES.map((et) => (
+                      <option key={et.id} value={et.id}>
+                        {et.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
                   <label className="block text-xs text-slate-300 mb-1">Artista</label>
                   <select
                     value={tourArtistId}
-                    onChange={(e) => setTourArtistId(Number(e.target.value))}
+                    onChange={(e) => {
+                      setTourArtistId(Number(e.target.value));
+                      setSelectedSetlist([]);
+                    }}
                     className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
                   >
                     {roster.map((a) => (
@@ -786,7 +849,7 @@ export function EventsView({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Nome da Turnê</label>
+                  <label className="block text-xs text-slate-300 mb-1">Nome do Show / Turnê</label>
                   <input
                     type="text"
                     required
@@ -848,19 +911,19 @@ export function EventsView({
                     className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1">Ingresso / Orçamento (R$)</label>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-slate-300 mb-1">Ingresso / Orçamento (USD)</label>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="number"
-                      min={25}
+                      min={0}
                       value={tourTicketPrice}
                       onChange={(e) => setTourTicketPrice(Number(e.target.value))}
                       className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-2.5 py-2 font-mono text-xs text-white tabular-nums"
                     />
                     <input
                       type="number"
-                      min={15000}
+                      min={8000}
                       step={5000}
                       value={tourBudget}
                       onChange={(e) => setTourBudget(Number(e.target.value))}
@@ -869,13 +932,45 @@ export function EventsView({
                   </div>
                 </div>
               </div>
+
+              {selectedArtistTracks.length > 0 && (
+                <div className="rounded-lg border border-slate-800 bg-[#0B0E17] p-3">
+                  <p className="text-xs font-medium text-slate-300 mb-2">
+                    Setlist do Espetáculo ({selectedSetlist.length} selecionada(s))
+                  </p>
+                  <div className="flex flex-wrap gap-2 max-h-24 overflow-y-auto">
+                    {selectedArtistTracks.map((tr) => {
+                      const active = selectedSetlist.includes(tr);
+                      return (
+                        <button
+                          key={tr}
+                          type="button"
+                          onClick={() =>
+                            setSelectedSetlist((prev) =>
+                              prev.includes(tr) ? prev.filter((x) => x !== tr) : [...prev, tr]
+                            )
+                          }
+                          className={`rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
+                            active
+                              ? 'border-violet-500 bg-violet-600/20 text-white'
+                              : 'border-slate-800 bg-[#101420] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {tr}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end pt-2">
                 <button
                   type="submit"
                   disabled={busy}
                   className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
                 >
-                  {busy ? 'Agendando...' : 'Confirmar Turnê'}
+                  {busy ? 'Agendando...' : 'Confirmar Evento'}
                 </button>
               </div>
             </form>

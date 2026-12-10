@@ -8,6 +8,7 @@ import { MediaAvatar } from './LabelLogo';
 interface ChartsAndMarketViewProps {
   state: CareerState;
   onUpdateCertConfig: (payload: { goldStreams: number; platinumStreams: number; diamondStreams: number }) => Promise<void>;
+  onNavigateToMarket?: () => void;
 }
 
 const CHART_TABS = [
@@ -19,7 +20,7 @@ const CHART_TABS = [
   'Top Artistas',
 ];
 
-export function ChartsAndMarketView({ state, onUpdateCertConfig }: ChartsAndMarketViewProps) {
+export function ChartsAndMarketView({ state, onUpdateCertConfig, onNavigateToMarket }: ChartsAndMarketViewProps) {
   const [section, setSection] = useState<'charts' | 'competitors' | 'awards' | 'certs'>('charts');
   const [selectedChart, setSelectedChart] = useState(CHART_TABS[0]);
 
@@ -204,48 +205,67 @@ export function ChartsAndMarketView({ state, onUpdateCertConfig }: ChartsAndMark
       )}
 
       {section === 'competitors' && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {state.competitors.map((comp) => (
-            <div
-              key={comp.id}
-              onClick={() => setSelectedComp(comp)}
-              className="cursor-pointer rounded-xl border border-slate-800 bg-[#101420] p-5 hover:border-blue-500/60 transition-colors"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-medium text-blue-300">
-                    {comp.city}, {comp.country} · Fundada em {comp.founded_year}
-                  </p>
-                  <h3 className="mt-0.5 font-display text-lg font-bold text-white">{comp.name}</h3>
-                  <p className="mt-1 text-xs text-slate-400">{comp.strategy}</p>
-                </div>
-                <span className="font-mono text-xs font-semibold text-violet-300 tabular-nums">
-                  Prestígio {comp.prestige}
-                </span>
-              </div>
-
-              <div className="mt-4 grid grid-cols-4 gap-2 border-t border-slate-800/80 pt-3 text-xs">
-                <div>
-                  <p className="text-slate-500">Orçamento</p>
-                  <p className="font-mono font-semibold text-white tabular-nums">{formatCompactNumber(comp.budget)}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Reputação</p>
-                  <p className="font-mono font-semibold text-white tabular-nums">{comp.reputation}/100</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Artistas</p>
-                  <p className="font-mono font-semibold text-blue-300 tabular-nums">{comp.artist_count ?? 0}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Streams</p>
-                  <p className="font-mono font-semibold text-violet-300 tabular-nums">
-                    {formatCompactNumber(comp.total_streams ?? 0)}
-                  </p>
-                </div>
-              </div>
+        <div className="space-y-4">
+          {onNavigateToMarket && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#101420] px-4 py-3 text-xs">
+              <span className="text-slate-300">
+                Visualizando {state.competitors.length} gravadoras reais (majors, subsidiárias e independentes). Abra o{' '}
+                <strong className="text-white">Mercado Musical</strong> para navegar por hierarquia corporativa, elenco completo e negociar passes.
+              </span>
+              <button
+                type="button"
+                onClick={onNavigateToMarket}
+                className="rounded-lg bg-blue-600 px-3.5 py-1.5 font-semibold text-white hover:bg-blue-500 whitespace-nowrap"
+              >
+                Abrir Mercado Musical
+              </button>
             </div>
-          ))}
+          )}
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {state.competitors.map((comp) => (
+              <div
+                key={comp.id}
+                onClick={() => setSelectedComp(comp)}
+                className="cursor-pointer rounded-xl border border-slate-800 bg-[#101420] p-5 hover:border-blue-500/60 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-blue-300">
+                      {comp.corporate_group ? `${comp.corporate_group} · ` : ''}
+                      {comp.city}, {comp.country} · {comp.founded_year}
+                    </p>
+                    <h3 className="mt-0.5 font-display text-lg font-bold text-white">{comp.name}</h3>
+                    <p className="mt-1 text-xs text-slate-400">{comp.strategy}</p>
+                  </div>
+                  <span className="font-mono text-xs font-semibold text-violet-300 tabular-nums shrink-0">
+                    Prestígio {comp.prestige}
+                  </span>
+                </div>
+
+                <div className="mt-4 grid grid-cols-4 gap-2 border-t border-slate-800/80 pt-3 text-xs">
+                  <div>
+                    <p className="text-slate-500">Orçamento</p>
+                    <p className="font-mono font-semibold text-white tabular-nums">{formatCompactNumber(comp.budget)}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Média Pop.</p>
+                    <p className="font-mono font-semibold text-white tabular-nums">{comp.avg_popularity ?? comp.reputation}/100</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Artistas</p>
+                    <p className="font-mono font-semibold text-blue-300 tabular-nums">{comp.artist_count ?? 0}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Streams</p>
+                    <p className="font-mono font-semibold text-violet-300 tabular-nums">
+                      {formatCompactNumber(comp.total_streams ?? 0)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -376,7 +396,9 @@ export function ChartsAndMarketView({ state, onUpdateCertConfig }: ChartsAndMark
 
             <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2">
               <div>
-                <h4 className="text-xs font-semibold text-slate-300 mb-2">Elenco Contratado ({compArtists.length})</h4>
+                <h4 className="text-xs font-semibold text-slate-300 mb-2">
+                  Elenco Contratado ({selectedComp.artist_count ?? compArtists.length})
+                </h4>
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {compArtists.map((a) => (
                     <div key={a.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0B0E17] p-2.5 text-xs">
@@ -390,6 +412,11 @@ export function ChartsAndMarketView({ state, onUpdateCertConfig }: ChartsAndMark
                       <span className="font-mono text-blue-300 shrink-0">{a.popularity_overall} pop</span>
                     </div>
                   ))}
+                  {(selectedComp.artist_count ?? 0) > compArtists.length && (
+                    <p className="text-[11px] text-slate-400 pt-1">
+                      +{(selectedComp.artist_count ?? 0) - compArtists.length} artista(s) disponíveis no perfil da gravadora em Mercado Musical.
+                    </p>
+                  )}
                 </div>
               </div>
 

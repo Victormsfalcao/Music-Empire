@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Building2, Plus, Trash2, ArrowRight, Disc3 } from 'lucide-react';
+import { Building2, Plus, Trash2, ArrowRight } from 'lucide-react';
 import type { CareerSummary } from '../api';
+import type { CareerDifficulty } from '../types';
 import { formatCurrency, formatMonthYear, GENRE_OPTIONS } from '../utils/format';
 import { LabelLogo } from './LabelLogo';
 
@@ -23,9 +24,9 @@ const LOGO_STYLES = [
 const LOGO_COLORS = ['#7C3AED', '#3B82F6', '#6366F1', '#0EA5E9', '#A855F7'];
 
 const CAPITAL_PRESETS = [
-  { label: 'Garagem (R$ 250 mil)', value: 250000 },
-  { label: 'Independente (R$ 500 mil)', value: 500000 },
-  { label: 'Investidor Anjo (R$ 1,2M)', value: 1200000 },
+  { label: 'Garagem ($250K)', value: 250000 },
+  { label: 'Independente ($500K)', value: 500000 },
+  { label: 'Investidor Anjo ($1.2M)', value: 1200000 },
 ];
 
 export function CareerSetupModal({
@@ -45,6 +46,7 @@ export function CareerSetupModal({
   const [city, setCity] = useState('São Paulo');
   const [foundedYear, setFoundedYear] = useState(2025);
   const [startingCapital, setStartingCapital] = useState(500000);
+  const [difficulty, setDifficulty] = useState<CareerDifficulty>('normal');
   const [selectedGenres, setSelectedGenres] = useState<string[]>(['Pop', 'Hip-Hop/Rap']);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -73,6 +75,7 @@ export function CareerSetupModal({
         city: city.trim() || 'São Paulo',
         foundedYear,
         startingCapital,
+        difficulty,
         genres: selectedGenres,
       });
     } catch (err: any) {
@@ -166,7 +169,8 @@ export function CareerSetupModal({
                           {c.city}, {c.country} · {formatMonthYear(c.current_year, c.current_month)}
                         </p>
                         <p className="mt-1 font-mono text-xs text-blue-300 tabular-nums">
-                          Saldo {formatCurrency(c.balance)} · Rep {c.reputation}
+                          Saldo {formatCurrency(c.balance)} · Rep {c.reputation} ·{' '}
+                          {c.difficulty === 'easy' ? 'Fácil' : c.difficulty === 'hard' ? 'Difícil' : 'Normal'}
                         </p>
                       </div>
                     </div>
@@ -312,6 +316,30 @@ export function CareerSetupModal({
                         }`}
                         aria-label={`Cor ${col}`}
                       />
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">Dificuldade da Simulação</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'easy', label: 'Fácil', hint: '+22% streams · -15% custos' },
+                      { id: 'normal', label: 'Normal', hint: 'Mercado equilibrado' },
+                      { id: 'hard', label: 'Difícil', hint: '-16% streams · rivais agressivos' },
+                    ].map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setDifficulty(d.id as CareerDifficulty)}
+                        className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                          difficulty === d.id
+                            ? 'border-violet-500 bg-violet-600/20 text-white'
+                            : 'border-slate-800 bg-[#0B0E17] text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <p className="text-xs font-semibold">{d.label}</p>
+                        <p className="text-[11px] text-slate-400 truncate">{d.hint}</p>
+                      </button>
                     ))}
                   </div>
                 </div>

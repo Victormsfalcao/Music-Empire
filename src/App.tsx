@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
+  Bell,
   Building2,
   Calendar,
+  Compass,
   Disc3,
   FolderKanban,
+  Globe,
   LayoutDashboard,
   Menu,
   Mic2,
   Newspaper,
   Ticket,
+  UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
@@ -20,21 +24,27 @@ import { LabelLogo } from './components/LabelLogo';
 import { CareerSetupModal } from './components/CareerSetupModal';
 import { MonthlyReportModal } from './components/MonthlyReportModal';
 import { DashboardView } from './components/DashboardView';
+import { ContractsHubView } from './components/ContractsHubView';
 import { ArtistsView } from './components/ArtistsView';
+import { MercadoMusicalView } from './components/MercadoMusicalView';
 import { ReleasesView } from './components/ReleasesView';
 import { ChartsAndMarketView } from './components/ChartsAndMarketView';
 import { EventsView } from './components/EventsView';
 import { FinanceView } from './components/FinanceView';
 import { ExpansionView, NewsView } from './components/ExpansionAndNewsView';
+import { InsightsHubView } from './components/InsightsHubView';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'contracts', label: 'Contratações', icon: UserPlus },
   { id: 'artists', label: 'Artistas & Contratos', icon: Mic2 },
+  { id: 'market', label: 'Mercado Musical', icon: Globe },
   { id: 'releases', label: 'Lançamentos & Mkt', icon: Disc3 },
   { id: 'charts', label: 'Paradas & Mercado', icon: BarChart3 },
   { id: 'events', label: 'Festivais & Turnês', icon: Ticket },
   { id: 'finance', label: 'Financeiro', icon: Wallet },
-  { id: 'expansion', label: 'Expansão Global', icon: Building2 },
+  { id: 'expansion', label: 'Expansão & Equipe', icon: Building2 },
+  { id: 'insights', label: 'Inteligência & Relatórios', icon: Compass },
   { id: 'news', label: 'Notícias', icon: Newspaper },
 ];
 
@@ -47,6 +57,7 @@ export default function App() {
   const [showCareerModal, setShowCareerModal] = useState(false);
   const [monthlyReport, setMonthlyReport] = useState<MonthlyReport | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
   const [toastError, setToastError] = useState('');
 
   const refreshCareerList = useCallback(async () => {
@@ -269,7 +280,7 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex items-center gap-4 shrink-0">
+            <div className="flex items-center gap-3 shrink-0">
               <div className="hidden md:flex items-center gap-4 text-xs font-mono tabular-nums">
                 <span className="text-slate-300">
                   {formatMonthYear(state.career.current_year, state.career.current_month, true)}
@@ -278,6 +289,76 @@ export default function App() {
                 <span className={state.label.balance >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
                   {formatCurrency(state.label.balance)}
                 </span>
+              </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowNotifications((v) => !v)}
+                  aria-label="Central de Notificações"
+                  className="relative flex items-center justify-center rounded-lg border border-slate-800 bg-[#101420] p-2 text-slate-300 hover:border-violet-500/60 hover:text-white transition-colors"
+                >
+                  <Bell className="h-4 w-4" />
+                  {state.notifications.filter((n) => !n.is_read).length > 0 && (
+                    <span className="ml-1 font-mono text-[11px] font-bold text-violet-300 tabular-nums">
+                      {state.notifications.filter((n) => !n.is_read).length}
+                    </span>
+                  )}
+                </button>
+
+                {showNotifications && (
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-slate-800 bg-[#101420] p-4 shadow-2xl z-50 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                      <span className="font-display text-xs font-bold text-white">Central de Notificações</span>
+                      <div className="flex items-center gap-3">
+                        {state.notifications.some((n) => !n.is_read) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setState(await api.markAllNotificationsRead(state.career.id));
+                            }}
+                            className="text-[11px] text-blue-400 hover:text-blue-300"
+                          >
+                            Marcar lidas
+                          </button>
+                        )}
+                        <button type="button" onClick={() => setShowNotifications(false)} className="text-slate-400 hover:text-white">
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {state.notifications.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-500">Nenhuma notificação registrada.</p>
+                    ) : (
+                      <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+                        {state.notifications.slice(0, 15).map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(n.action_tab || 'dashboard');
+                              setShowNotifications(false);
+                            }}
+                            className={`w-full text-left rounded-lg border p-2.5 text-xs transition-colors ${
+                              n.is_read
+                                ? 'border-slate-800/70 bg-[#0B0E17]/70 text-slate-400'
+                                : 'border-violet-500/40 bg-[#0B0E17] text-slate-100 hover:border-violet-400'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-white truncate">{n.title}</span>
+                              <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                                {formatMonthYear(n.year, n.month, true)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-slate-400">{n.message}</p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <button
@@ -312,13 +393,27 @@ export default function App() {
             />
           )}
 
+          {state && activeTab === 'contracts' && (
+            <ContractsHubView
+              state={state}
+              onStateUpdate={setState}
+            />
+          )}
+
           {state && activeTab === 'artists' && (
             <ArtistsView
               state={state}
-              onCreateArtist={async (p) => setState(await api.createArtist(state.career.id, p))}
-              onSignContract={async (p) => setState(await api.signContract(state.career.id, p))}
-              onRenewContract={async (cid, p) => setState(await api.renewContract(state.career.id, cid, p))}
-              onTerminateContract={async (cid) => setState(await api.terminateContract(state.career.id, cid))}
+              onStateUpdate={setState}
+              onNavigateToReleases={() => setActiveTab('releases')}
+              onNavigateToMarket={() => setActiveTab('market')}
+            />
+          )}
+
+          {state && activeTab === 'market' && (
+            <MercadoMusicalView
+              state={state}
+              onStateUpdate={setState}
+              onNavigateToReleases={() => setActiveTab('releases')}
             />
           )}
 
@@ -329,6 +424,7 @@ export default function App() {
               onUpdateReleaseStatus={async (rid, st) => setState(await api.updateReleaseStatus(state.career.id, rid, st))}
               onCreateCampaign={async (p) => setState(await api.createCampaign(state.career.id, p))}
               onPromoteTrack={async (tid) => setState(await api.promoteTrackToSingle(state.career.id, tid))}
+              onPitchPlaylist={async (pid, tid) => setState(await api.pitchToPlaylist(state.career.id, pid, tid))}
             />
           )}
 
@@ -336,6 +432,7 @@ export default function App() {
             <ChartsAndMarketView
               state={state}
               onUpdateCertConfig={async (p) => setState(await api.updateCertConfig(state.career.id, p))}
+              onNavigateToMarket={() => setActiveTab('market')}
             />
           )}
 
@@ -356,10 +453,15 @@ export default function App() {
           {state && activeTab === 'expansion' && (
             <ExpansionView
               state={state}
+              onStateUpdate={setState}
               onExpand={async (action, target) => setState(await api.expandLabel(state.career.id, action, target))}
               onRespondSync={async (offerId, accept) => setState(await api.respondSyncOffer(state.career.id, offerId, accept))}
               onCreateSublabel={async (name, focusGenre) => setState(await api.createSublabel(state.career.id, name, focusGenre))}
             />
+          )}
+
+          {state && activeTab === 'insights' && (
+            <InsightsHubView state={state} onNavigate={setActiveTab} />
           )}
 
           {state && activeTab === 'news' && <NewsView state={state} />}

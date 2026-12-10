@@ -10,9 +10,9 @@ const FULL_MONTH_NAMES = [
 
 export function formatCurrency(value: number): string {
   const abs = Math.abs(value);
-  const formatted = new Intl.NumberFormat('pt-BR', {
+  const formatted = new Intl.NumberFormat('en-US', {
     style: 'currency',
-    currency: 'BRL',
+    currency: 'USD',
     maximumFractionDigits: 0,
   }).format(abs);
   return value < 0 ? `-${formatted}` : formatted;

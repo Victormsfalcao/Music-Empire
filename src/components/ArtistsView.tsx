@@ -1,256 +1,341 @@
 import { useMemo, useState } from 'react';
-import { Search, UserPlus, X } from 'lucide-react';
-import type { Artist, CareerState } from '../types';
-import { formatCompactNumber, formatCurrency, formatMonthYear, GENRE_OPTIONS } from '../utils/format';
+import { ArrowLeftRight, Download, Globe, Loader2, Search, UserPlus, X } from 'lucide-react';
+import { api } from '../api';
+import type { CareerState, RealArtistSearchResult } from '../types';
+import { formatCompactNumber, formatCurrency, formatMonthYear } from '../utils/format';
+import { ArtistProfileView } from './ArtistProfileView';
 import { MediaAvatar } from './LabelLogo';
 
 interface ArtistsViewProps {
   state: CareerState;
-  onCreateArtist: (payload: any) => Promise<void>;
-  onSignContract: (payload: any) => Promise<void>;
-  onRenewContract: (contractId: number, payload: any) => Promise<void>;
-  onTerminateContract: (contractId: number) => Promise<void>;
+  onStateUpdate: (next: CareerState) => void;
+  onNavigateToReleases: () => void;
+  onNavigateToMarket?: () => void;
 }
 
 export function ArtistsView({
   state,
-  onCreateArtist,
-  onSignContract,
-  onRenewContract,
-  onTerminateContract,
+  onStateUpdate,
+  onNavigateToReleases,
+  onNavigateToMarket,
 }: ArtistsViewProps) {
   const [filterStatus, setFilterStatus] = useState<'all' | 'signed_player' | 'free_agent' | 'signed_competitor'>('all');
   const [filterGenre, setFilterGenre] = useState<string>('Todos');
+  const [filterCountry, setFilterCountry] = useState<string>('Todos');
+  const [sortBy, setSortBy] = useState<'pop_desc' | 'pop_asc' | 'value_desc' | 'name_asc'>('pop_desc');
   const [search, setSearch] = useState('');
+
   const [selectedArtistId, setSelectedArtistId] = useState<number | null>(null);
-  const [showRegister, setShowRegister] = useState(false);
 
-  // Register artist form state
-  const [regStageName, setRegStageName] = useState('');
-  const [regRealName, setRegRealName] = useState('');
-  const [regNationality, setRegNationality] = useState('Brasil');
-  const [regGenres, setRegGenres] = useState<string[]>(['Pop']);
-  const [regPop, setRegPop] = useState(45);
-  const [regTalent, setRegTalent] = useState(80);
-  const [regPotential, setRegPotential] = useState(88);
-  const [regPhoto, setRegPhoto] = useState('');
+  // Real-artist search & import modal state
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [apiQuery, setApiQuery] = useState('');
+  const [searchingApis, setSearchingApis] = useState(false);
+  const [searchResults, setSearchResults] = useState<RealArtistSearchResult[]>([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [importingKey, setImportingKey] = useState<string | null>(null);
+  const [importError, setImportError] = useState('');
+  const [offerBusyId, setOfferBusyId] = useState<number | null>(null);
 
-  // Contract negotiation state
-  const [durationMonths, setDurationMonths] = useState(18);
-  const [signingBonus, setSigningBonus] = useState(120000);
-  const [monthlySalary, setMonthlySalary] = useState(4500);
-  const [royaltySplit, setRoyaltySplit] = useState(25);
-  const [projectsRequired, setProjectsRequired] = useState(2);
+  const pendingOffers = useMemo(
+    () => state.transferOffers.filter((o) => o.status === 'pending'),
+    [state.transferOffers]
+  );
 
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
+  const handleRespondOffer = async (offerId: number, accept: boolean) => {
+    setOfferBusyId(offerId);
+    try {
+      const next = await api.respondTransferOffer(state.career.id, offerId, accept);
+      onStateUpdate(next);
+    } finally {
+      setOfferBusyId(null);
+    }
+  };
+
+  const availableGenres = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of state.artists) {
+      for (const g of a.genres) set.add(g);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [state.artists]);
+
+  const availableCountries = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of state.artists) {
+      if (a.nationality) set.add(a.nationality);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [state.artists]);
 
   const filtered = useMemo(() => {
-    return state.artists.filter((a) => {
+    const list = state.artists.filter((a) => {
       if (filterStatus !== 'all' && a.status !== filterStatus) return false;
       if (filterGenre !== 'Todos' && !a.genres.includes(filterGenre)) return false;
+      if (filterCountry !== 'Todos' && a.nationality !== filterCountry) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         if (
           !a.stage_name.toLowerCase().includes(q) &&
           !a.real_name.toLowerCase().includes(q) &&
-          !a.nationality.toLowerCase().includes(q)
+          !a.nationality.toLowerCase().includes(q) &&
+          !a.genres.some((g) => g.toLowerCase().includes(q))
         ) {
           return false;
         }
       }
       return true;
     });
-  }, [state.artists, filterStatus, filterGenre, search]);
 
-  const selectedArtist: Artist | null = useMemo(
-    () => state.artists.find((a) => a.id === selectedArtistId) || null,
-    [state.artists, selectedArtistId]
-  );
+    return [...list].sort((a, b) => {
+      if (sortBy === 'pop_asc') return a.popularity_overall - b.popularity_overall;
+      if (sortBy === 'value_desc') return b.market_value - a.market_value;
+      if (sortBy === 'name_asc') return a.stage_name.localeCompare(b.stage_name);
+      return b.popularity_overall - a.popularity_overall;
+    });
+  }, [state.artists, filterStatus, filterGenre, filterCountry, search, sortBy]);
 
-  const selectedContract = useMemo(
-    () =>
-      selectedArtist
-        ? state.contracts.find(
-            (c) => c.artist_id === selectedArtist.id && (c.status === 'active' || c.status === 'expiring')
-          ) || null
-        : null,
-    [state.contracts, selectedArtist]
-  );
-
-  const artistReleases = useMemo(
-    () => (selectedArtist ? state.releases.filter((r) => r.main_artist_id === selectedArtist.id) : []),
-    [state.releases, selectedArtist]
-  );
-
-  const openArtistModal = (artist: Artist) => {
-    setSelectedArtistId(artist.id);
-    setFeedback(null);
-    setDurationMonths(18);
-    setSigningBonus(Math.round(artist.market_value * 0.65));
-    setMonthlySalary(Math.max(2000, Math.round(artist.market_value * 0.015)));
-    setRoyaltySplit(25);
-    setProjectsRequired(2);
-  };
-
-  const maxProjectsAllowed = Math.max(1, Math.floor(durationMonths / 3));
-
-  const handleRegisterArtist = async (e: React.FormEvent) => {
+  const handleApiSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    setFeedback(null);
+    const q = apiQuery.trim();
+    if (q.length < 2) return;
+    setSearchingApis(true);
+    setImportError('');
+    setHasSearched(true);
     try {
-      await onCreateArtist({
-        stageName: regStageName,
-        realName: regRealName,
-        nationality: regNationality,
-        genres: regGenres,
-        popularity: regPop,
-        talent: regTalent,
-        potential: regPotential,
-        photoUrl: regPhoto.trim(),
-      });
-      setShowRegister(false);
-      setRegStageName('');
-      setRegRealName('');
-      setRegPhoto('');
+      const results = await api.searchRealArtists(q, state.career.id);
+      setSearchResults(results);
     } catch (err: any) {
-      setFeedback({ type: 'error', text: err.message });
+      setImportError(err.message || 'Erro ao buscar artistas nas APIs musicais.');
+      setSearchResults([]);
     } finally {
-      setBusy(false);
+      setSearchingApis(false);
     }
   };
 
-  const handleSign = async () => {
-    if (!selectedArtist) return;
-    setBusy(true);
-    setFeedback(null);
+  const handleImportCandidate = async (candidate: RealArtistSearchResult) => {
+    if (candidate.already_imported && candidate.existing_artist_id) {
+      setShowImportModal(false);
+      setSelectedArtistId(candidate.existing_artist_id);
+      return;
+    }
+
+    setImportingKey(candidate.key);
+    setImportError('');
     try {
-      await onSignContract({
-        artistId: selectedArtist.id,
-        durationMonths,
-        signingBonus,
-        monthlySalary,
-        royaltySplitArtist: royaltySplit / 100,
-        projectsRequired: Math.min(projectsRequired, maxProjectsAllowed),
-      });
-      setFeedback({ type: 'ok', text: `Contrato assinado com ${selectedArtist.stage_name}.` });
+      const res = await api.importRealArtist(state.career.id, candidate);
+      onStateUpdate(res.state);
+      setShowImportModal(false);
+      setSelectedArtistId(res.importedArtistId);
     } catch (err: any) {
-      setFeedback({ type: 'error', text: err.message });
+      setImportError(err.message || 'Não foi possível importar este artista.');
     } finally {
-      setBusy(false);
+      setImportingKey(null);
     }
   };
 
-  const handleRenew = async () => {
-    if (!selectedContract) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await onRenewContract(selectedContract.id, {
-        additionalMonths: durationMonths,
-        renewalBonus: signingBonus,
-        monthlySalary,
-        royaltySplitArtist: royaltySplit / 100,
-        projectsRequired: Math.min(projectsRequired, maxProjectsAllowed),
-      });
-      setFeedback({ type: 'ok', text: 'Contrato renovado com sucesso.' });
-    } catch (err: any) {
-      setFeedback({ type: 'error', text: err.message });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTerminate = async () => {
-    if (!selectedContract) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await onTerminateContract(selectedContract.id);
-      setFeedback({ type: 'ok', text: 'Vínculo contratual encerrado.' });
-    } catch (err: any) {
-      setFeedback({ type: 'error', text: err.message });
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Dedicated Individual Artist Profile View
+  if (selectedArtistId !== null) {
+    return (
+      <ArtistProfileView
+        careerId={state.career.id}
+        artistId={selectedArtistId}
+        state={state}
+        onBack={() => setSelectedArtistId(null)}
+        onStateUpdate={onStateUpdate}
+        onNavigateToReleases={onNavigateToReleases}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header & Controls */}
+      {/* Header & Import Action */}
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="font-display text-xl font-bold text-white">Catálogo de Artistas & Contratos</h2>
+          <h2 className="font-display text-xl font-bold text-white">Elenco & Artistas em Destaque</h2>
           <p className="text-sm text-slate-400">
-            Pesquise talentos, avalie valor de mercado, negocie contratos ou cadastre artistas reais no mercado.
+            Consulte perfis e discografias reais ou importe artistas diretamente via APIs musicais.
+            {state.marketSummary && state.marketSummary.total_artists > state.artists.length
+              ? ` Exibindo elenco + top ${state.artists.length} de ${state.marketSummary.total_artists} artistas catalogados.`
+              : ''}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setShowRegister(true);
-            setFeedback(null);
-          }}
-          className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-500 transition-colors whitespace-nowrap self-start"
-        >
-          <UserPlus className="h-4 w-4" />
-          Cadastrar Artista
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+          {onNavigateToMarket && (
+            <button
+              type="button"
+              onClick={onNavigateToMarket}
+              className="inline-flex items-center gap-2 rounded-lg border border-blue-500/40 bg-blue-600/15 px-3.5 py-2.5 text-xs font-semibold text-blue-200 hover:bg-blue-600/25 transition-colors whitespace-nowrap"
+            >
+              <Globe className="h-4 w-4" />
+              Explorar Top {state.marketSummary?.total_artists || 1000} no Mercado Musical
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowImportModal(true);
+              setImportError('');
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-500 transition-colors whitespace-nowrap"
+          >
+            <UserPlus className="h-4 w-4" />
+            IMPORTAR ARTISTA
+          </button>
+        </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#101420] p-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#0B0E17] p-1 border border-slate-800/80">
-          {[
-            { id: 'all', label: `Todos (${state.artists.length})` },
-            { id: 'signed_player', label: `Meu Elenco (${state.artists.filter((a) => a.status === 'signed_player').length})` },
-            { id: 'free_agent', label: `Agentes Livres (${state.artists.filter((a) => a.status === 'free_agent').length})` },
-            { id: 'signed_competitor', label: 'Concorrentes' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterStatus(tab.id as any)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                filterStatus === tab.id ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      {/* Pending Transfer & Raise Requests */}
+      {pendingOffers.length > 0 && (
+        <section className="rounded-xl border border-amber-500/40 bg-[#101420] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ArrowLeftRight className="h-4 w-4 text-amber-300" />
+              <h3 className="font-display text-sm font-semibold text-white">
+                Solicitações de Contrato & Transferências ({pendingOffers.length})
+              </h3>
+            </div>
+            <span className="text-xs text-slate-400">Decida diretamente sobre pedidos de aumento ou propostas rivais</span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {pendingOffers.map((offer) => {
+              const isRaise = offer.offer_type === 'raise_request';
+              return (
+                <div
+                  key={offer.id}
+                  className="flex flex-col justify-between gap-3 rounded-lg border border-slate-800 bg-[#0B0E17] p-3.5 text-xs"
+                >
+                  <div>
+                    <p className="font-semibold text-white">
+                      {offer.artist_name} ·{' '}
+                      <span className={isRaise ? 'text-amber-300' : 'text-blue-300'}>
+                        {isRaise
+                          ? 'Pedido de Aumento Salarial'
+                          : `Proposta de Transferência (${offer.competitor_name || 'Concorrente'})`}
+                      </span>
+                    </p>
+                    <p className="mt-1 text-slate-400">
+                      {isRaise
+                        ? `Solicita salário de ${formatCurrency(offer.proposed_salary)}/mês e ${Math.round(offer.proposed_split * 100)}% de royalties.`
+                        : `Oferece multa compensatória de ${formatCurrency(offer.proposed_bonus)} pela liberação imediata.`}
+                      {' · '}Expira em {formatMonthYear(offer.expires_year, offer.expires_month, true)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={offerBusyId === offer.id}
+                      onClick={() => handleRespondOffer(offer.id, true)}
+                      className="flex-1 rounded-md bg-violet-600 px-3 py-1.5 font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+                    >
+                      {isRaise ? 'Aprovar Aumento' : 'Aceitar Venda'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={offerBusyId === offer.id}
+                      onClick={() => handleRespondOffer(offer.id, false)}
+                      className="rounded-md border border-slate-700 px-3 py-1.5 font-medium text-slate-300 hover:border-rose-500/60 hover:text-rose-200 disabled:opacity-50"
+                    >
+                      Recusar
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      {/* Filters Bar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#101420] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#0B0E17] p-1 border border-slate-800/80">
+            {[
+              { id: 'all', label: `Todos (${state.artists.length})` },
+              { id: 'signed_player', label: `Meu Elenco (${state.artists.filter((a) => a.status === 'signed_player').length})` },
+              { id: 'free_agent', label: `Agentes Livres (${state.artists.filter((a) => a.status === 'free_agent').length})` },
+              { id: 'signed_competitor', label: 'Concorrentes' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterStatus(tab.id as any)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  filterStatus === tab.id ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar artista ou país..."
-              className="w-full sm:w-56 rounded-lg border border-slate-800 bg-[#0B0E17] pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
+              placeholder="Nome artístico, nome real ou país..."
+              className="w-full sm:w-64 rounded-lg border border-slate-800 bg-[#0B0E17] pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-violet-500 focus:outline-none"
             />
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <select
+            value={filterCountry}
+            onChange={(e) => setFilterCountry(e.target.value)}
+            className="rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
+          >
+            <option value="Todos">Todas as Nacionalidades</option>
+            {availableCountries.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
           <select
             value={filterGenre}
             onChange={(e) => setFilterGenre(e.target.value)}
             className="rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
           >
             <option value="Todos">Todos os Gêneros</option>
-            {GENRE_OPTIONS.map((g) => (
+            {availableGenres.map((g) => (
               <option key={g} value={g}>
                 {g}
               </option>
             ))}
           </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
+          >
+            <option value="pop_desc">Ordenar: Maior Popularidade</option>
+            <option value="pop_asc">Ordenar: Menor Popularidade</option>
+            <option value="value_desc">Ordenar: Maior Valor de Mercado</option>
+            <option value="name_asc">Ordenar: Ordem Alfabética</option>
+          </select>
         </div>
       </div>
 
-      {/* Artists Grid */}
+      {/* Real Artists Catalog Grid */}
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-800 p-10 text-center">
-          <p className="text-sm text-slate-300">Nenhum artista encontrado com os filtros atuais.</p>
+        <div className="rounded-xl border border-dashed border-slate-800 bg-[#101420] p-10 text-center space-y-3">
+          <p className="text-sm text-slate-300">Nenhum artista do catálogo corresponde aos filtros aplicados.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setShowImportModal(true);
+              if (search.trim()) setApiQuery(search.trim());
+            }}
+            className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+          >
+            Buscar e Importar Artista Real nas APIs
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -259,13 +344,17 @@ export function ArtistsView({
               a.status === 'signed_player'
                 ? state.label.name
                 : a.status === 'signed_competitor'
-                  ? a.competitor_label_name || 'Concorrente'
-                  : 'Agente Livre';
+                  ? `${a.competitor_label_name || a.current_imprint || 'Concorrente'}${a.contract_months_remaining ? ` (${a.contract_months_remaining}m)` : ''}`
+                  : a.contract_status_type === 'independent'
+                    ? 'Independente'
+                    : a.contract_status_type === 'unknown'
+                      ? 'Gravadora Desconhecida'
+                      : 'Agente Livre';
 
             return (
               <div
                 key={a.id}
-                onClick={() => openArtistModal(a)}
+                onClick={() => setSelectedArtistId(a.id)}
                 className="cursor-pointer rounded-xl border border-slate-800 bg-[#101420] p-4 hover:border-violet-500/60 transition-colors"
               >
                 <div className="flex items-start gap-3.5">
@@ -278,7 +367,8 @@ export function ArtistsView({
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 truncate">
-                      {a.nationality} · {a.genres.join(' / ')}
+                      {a.nationality || 'Origem não informada'}
+                      {a.genres.length > 0 ? ` · ${a.genres.join(' / ')}` : ''}
                     </p>
                     <p
                       className={`mt-1 text-xs font-medium truncate ${
@@ -290,6 +380,9 @@ export function ArtistsView({
                       }`}
                     >
                       {statusText}
+                      {a.status === 'signed_player' ? ` · Sat ${a.satisfaction}%` : ''}
+                      {a.hiatus_months > 0 ? ` · Hiato (${a.hiatus_months}m)` : ''}
+                      {a.historical_release_count ? ` · ${a.historical_release_count} lanç. reais` : ''}
                     </p>
                   </div>
                 </div>
@@ -320,350 +413,119 @@ export function ArtistsView({
         </div>
       )}
 
-      {/* Artist Profile & Contract Negotiation Modal */}
-      {selectedArtist && (
+      {/* Import Real Artist Modal (API Multi-Source Search) */}
+      {showImportModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-xl border border-slate-800 bg-[#101420] p-6 my-auto">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
-              <div className="flex items-center gap-4">
-                <MediaAvatar src={selectedArtist.photo_url} name={selectedArtist.stage_name} size="xl" />
-                <div>
-                  <h3 className="font-display text-xl font-bold text-white">{selectedArtist.stage_name}</h3>
-                  <p className="text-xs text-slate-400">
-                    {selectedArtist.real_name ? `${selectedArtist.real_name} · ` : ''}
-                    {selectedArtist.nationality} · {selectedArtist.genres.join(' / ')}
-                  </p>
-                  <p className="mt-1 font-mono text-xs text-blue-300 tabular-nums">
-                    Valor de Mercado: {formatCurrency(selectedArtist.market_value)} · Ganhos Acumulados do Artista:{' '}
-                    {formatCurrency(selectedArtist.career_earnings)}
-                  </p>
-                </div>
+          <div className="w-full max-w-2xl rounded-xl border border-slate-800 bg-[#101420] p-6 my-auto space-y-4">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">IMPORTAR ARTISTA REAL</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Pesquise cantores, bandas ou grupos reais nas bases musicais. A discografia histórica é importada automaticamente.
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedArtistId(null)}
+                onClick={() => setShowImportModal(false)}
                 className="rounded-lg border border-slate-800 p-2 text-slate-400 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            {feedback && (
-              <div
-                className={`mt-4 rounded-lg border px-4 py-2.5 text-xs ${
-                  feedback.type === 'error'
-                    ? 'border-red-500/40 bg-red-950/30 text-red-200'
-                    : 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
-                }`}
+            <form onSubmit={handleApiSearch} className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={apiQuery}
+                  onChange={(e) => setApiQuery(e.target.value)}
+                  placeholder="Digite o nome de um artista ou banda real (ex: Djavan, Metallica, Linkin Park, Beyoncé...)"
+                  className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-500 focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={searchingApis || apiQuery.trim().length < 2}
+                className="rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap"
               >
-                {feedback.text}
+                {searchingApis ? 'Buscando...' : 'Pesquisar'}
+              </button>
+            </form>
+
+            {importError && (
+              <div className="rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-2.5 text-xs text-red-200">
+                {importError}
               </div>
             )}
 
-            {/* Detailed Attributes */}
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-lg border border-slate-800 bg-[#0B0E17] p-3">
-                <p className="text-xs text-slate-400">Pop. Geral</p>
-                <p className="font-mono text-base font-bold text-white tabular-nums">{selectedArtist.popularity_overall}/100</p>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#0B0E17] p-3">
-                <p className="text-xs text-slate-400">Pop. Nacional</p>
-                <p className="font-mono text-base font-bold text-blue-300 tabular-nums">{selectedArtist.popularity_national}/100</p>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#0B0E17] p-3">
-                <p className="text-xs text-slate-400">Pop. Internacional</p>
-                <p className="font-mono text-base font-bold text-violet-300 tabular-nums">
-                  {selectedArtist.popularity_international}/100
-                </p>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#0B0E17] p-3">
-                <p className="text-xs text-slate-400">Engajamento Fãs</p>
-                <p className="font-mono text-base font-bold text-white tabular-nums">{selectedArtist.fan_engagement}/100</p>
-              </div>
-            </div>
-
-            {/* Active Contract or Proposal Form */}
-            <div className="mt-5 border-t border-slate-800 pt-5">
-              {selectedArtist.status === 'signed_competitor' ? (
-                <div className="rounded-lg border border-slate-800 bg-[#0B0E17] p-4 text-xs text-slate-300">
-                  Artista sob contrato exclusivo com <strong className="text-white">{selectedArtist.competitor_label_name}</strong>.
-                  Aguarde o encerramento do vínculo ou monitore novos talentos livres no mercado.
+            <div className="max-h-96 overflow-y-auto space-y-2.5 pr-1">
+              {searchingApis && (
+                <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
+                  <Loader2 className="h-4 w-4 animate-spin text-violet-400" />
+                  Consultando Spotify, MusicBrainz, Deezer e Apple Music...
                 </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="font-display text-sm font-semibold text-white">
-                      {selectedContract ? 'Gestão de Contrato Ativo' : 'Proposta de Contrato'}
-                    </h4>
-                    {selectedContract && (
-                      <span className="font-mono text-xs text-blue-300 tabular-nums">
-                        Restam {selectedContract.months_remaining} meses · Projetos entregues:{' '}
-                        {selectedContract.projects_completed}/{selectedContract.projects_required} · Fim em{' '}
-                        {formatMonthYear(selectedContract.end_year, selectedContract.end_month)}
-                      </span>
-                    )}
-                  </div>
+              )}
 
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Duração (meses)</label>
-                      <input
-                        type="number"
-                        min={6}
-                        max={48}
-                        value={durationMonths}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setDurationMonths(v);
-                          const cap = Math.max(1, Math.floor(v / 3));
-                          if (projectsRequired > cap) setProjectsRequired(cap);
-                        }}
-                        className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Luvas / Bônus (R$)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={5000}
-                        value={signingBonus}
-                        onChange={(e) => setSigningBonus(Number(e.target.value))}
-                        className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Salário Mensal (R$)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={500}
-                        value={monthlySalary}
-                        onChange={(e) => setMonthlySalary(Number(e.target.value))}
-                        className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Royalty Artista (%)</label>
-                      <input
-                        type="number"
-                        min={10}
-                        max={75}
-                        value={royaltySplit}
-                        onChange={(e) => setRoyaltySplit(Number(e.target.value))}
-                        className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Projetos (máx {maxProjectsAllowed})</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={maxProjectsAllowed}
-                        value={projectsRequired}
-                        onChange={(e) => setProjectsRequired(Math.min(maxProjectsAllowed, Math.max(1, Number(e.target.value))))}
-                        className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                      />
-                    </div>
-                  </div>
+              {!searchingApis && hasSearched && searchResults.length === 0 && (
+                <div className="rounded-lg border border-dashed border-slate-800 bg-[#0B0E17] p-8 text-center text-xs text-slate-400">
+                  Nenhum artista real encontrado para "{apiQuery}". Nenhum cadastro fictício foi gerado.
+                </div>
+              )}
 
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {selectedContract ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={handleTerminate}
-                          className="rounded-lg border border-red-500/40 px-4 py-2 text-xs font-medium text-red-300 hover:bg-red-950/30 disabled:opacity-50"
-                        >
-                          Encerrar Vínculo
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={handleRenew}
-                          className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-                        >
-                          Renovar Contrato (+{durationMonths}m)
-                        </button>
-                      </>
-                    ) : (
+              {!searchingApis &&
+                searchResults.map((cand) => {
+                  const isImporting = importingKey === cand.key;
+                  return (
+                    <div
+                      key={cand.key}
+                      className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-[#0B0E17] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <MediaAvatar src={cand.photo_url} name={cand.stage_name} size="md" />
+                        <div className="min-w-0">
+                          <p className="font-display text-sm font-bold text-white truncate">{cand.stage_name}</p>
+                          <p className="text-xs text-slate-400">
+                            {cand.nationality ? `${cand.nationality} · ` : ''}
+                            {cand.genres.length > 0 ? cand.genres.join(' / ') : cand.artist_type}
+                          </p>
+                          {cand.description && (
+                            <p className="mt-1 text-xs text-slate-300 line-clamp-2">{cand.description}</p>
+                          )}
+                          <p className="mt-1 text-[11px] text-slate-500">Fontes: {cand.sources.join(' · ')}</p>
+                        </div>
+                      </div>
+
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={handleSign}
-                        className="rounded-lg bg-violet-600 px-5 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+                        disabled={Boolean(importingKey)}
+                        onClick={() => handleImportCandidate(cand)}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                          cand.already_imported
+                            ? 'border border-emerald-500/40 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40'
+                            : 'bg-violet-600 text-white hover:bg-violet-500'
+                        }`}
                       >
-                        {busy ? 'Enviando Proposta...' : 'Assinar Contrato'}
+                        {isImporting ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Importando...
+                          </>
+                        ) : cand.already_imported ? (
+                          'Abrir Perfil'
+                        ) : (
+                          <>
+                            <Download className="h-3.5 w-3.5" />
+                            IMPORTAR ARTISTA
+                          </>
+                        )}
                       </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Career History & Releases */}
-            <div className="mt-5 grid grid-cols-1 gap-4 border-t border-slate-800 pt-5 sm:grid-cols-2">
-              <div>
-                <h4 className="text-xs font-semibold text-slate-300 mb-2">Histórico de Carreira</h4>
-                <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                  {selectedArtist.career_history.map((h, i) => (
-                    <div key={i} className="text-xs text-slate-400">
-                      <span className="font-mono text-slate-500 mr-2">{formatMonthYear(h.year, h.month)}</span>
-                      {h.event}
                     </div>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <h4 className="text-xs font-semibold text-slate-300 mb-2">Discografia no Catálogo ({artistReleases.length})</h4>
-                {artistReleases.length === 0 ? (
-                  <p className="text-xs text-slate-500">Sem lançamentos registrados.</p>
-                ) : (
-                  <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                    {artistReleases.map((r) => (
-                      <div key={r.id} className="flex items-center justify-between text-xs">
-                        <span className="text-slate-200 truncate">{r.title}</span>
-                        <span className="font-mono text-blue-300 tabular-nums ml-2 shrink-0">
-                          {formatCompactNumber(r.total_streams)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  );
+                })}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Register Custom / Real Artist Modal */}
-      {showRegister && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-xl border border-slate-800 bg-[#101420] p-6">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="font-display text-lg font-bold text-white">Cadastrar Novo Artista no Catálogo</h3>
-              <button type="button" onClick={() => setShowRegister(false)} className="text-slate-400 hover:text-white">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleRegisterArtist} className="mt-4 space-y-4">
-              {feedback && (
-                <div className="rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
-                  {feedback.text}
-                </div>
-              )}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1">Nome Artístico</label>
-                  <input
-                    type="text"
-                    required
-                    value={regStageName}
-                    onChange={(e) => setRegStageName(e.target.value)}
-                    placeholder="Ex: Anitta, Drake, Alok..."
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1">Nome Real (opcional)</label>
-                  <input
-                    type="text"
-                    value={regRealName}
-                    onChange={(e) => setRegRealName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1">Nacionalidade</label>
-                  <input
-                    type="text"
-                    required
-                    value={regNationality}
-                    onChange={(e) => setRegNationality(e.target.value)}
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-300 mb-1">Gênero Principal</label>
-                  <select
-                    value={regGenres[0]}
-                    onChange={(e) => setRegGenres([e.target.value])}
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
-                  >
-                    {GENRE_OPTIONS.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Popularidade</label>
-                  <input
-                    type="number"
-                    min={10}
-                    max={95}
-                    value={regPop}
-                    onChange={(e) => setRegPop(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Talento</label>
-                  <input
-                    type="number"
-                    min={30}
-                    max={99}
-                    value={regTalent}
-                    onChange={(e) => setRegTalent(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Potencial</label>
-                  <input
-                    type="number"
-                    min={30}
-                    max={99}
-                    value={regPotential}
-                    onChange={(e) => setRegPotential(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 font-mono text-xs text-white tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">URL da Fotografia (opcional)</label>
-                <input
-                  type="text"
-                  value={regPhoto}
-                  onChange={(e) => setRegPhoto(e.target.value)}
-                  placeholder="Deixe vazio para retrato monograma"
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowRegister(false)}
-                  className="rounded-lg border border-slate-800 px-4 py-2 text-xs text-slate-300 hover:bg-slate-800"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
-                >
-                  Salvar Artista
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

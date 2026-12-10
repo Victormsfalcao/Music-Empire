@@ -1,10 +1,14 @@
-import { db } from './db.ts';
+import { db, ensureRealCompetitorLabelsForCareer } from './db.ts';
+import { SEED_PLAYLISTS } from './expansionData.ts';
+import { REAL_LABELS_CATALOG } from './realLabelsData.ts';
 
-interface SeedArtistDef {
+import { computeArtistPopularityProfile } from './valuation.ts';
+
+export interface SeedRealArtistDef {
   stage_name: string;
   real_name: string;
-  photo_url: string;
   nationality: string;
+  artist_type: 'Artista Solo' | 'Banda / Grupo';
   genres: string[];
   pop_overall: number;
   pop_nat: number;
@@ -14,566 +18,1547 @@ interface SeedArtistDef {
   reputation: number;
   engagement: number;
   market_value: number;
-  competitorIndex: number | null; // null = free agent
+  mbid: string;
+  deezer_id: string;
+  real_label_key: string | null; // null = free_agent / independente
+  contract_status_type: 'signed' | 'independent' | 'distribution' | 'subsidiary' | 'unknown';
+  contract_months_remaining: number;
+  switch_interest: number;
+  chart_rank: number;
+  trend_score?: number;
+  trend_reason?: string;
+  cultural_relevance?: number;
+  commercial_relevance?: number;
+  catalog_strength?: number;
 }
 
-const COVER_POOL = [
-  '/src/assets/images/album_cover_neon_noir_1796931289841.jpg',
-  '/src/assets/images/album_cover_urban_gold_1796931290614.jpg',
-  '/src/assets/images/album_cover_rock_analog_1796931290646.jpg',
-];
-
-export const SEED_COMPETITORS = [
+// Catálogo inicial verificado composto exclusivamente por artistas reais da indústria musical
+export const SEED_REAL_ARTISTS: SeedRealArtistDef[] = [
   {
-    name: 'Apex Global Records',
-    country: 'Estados Unidos',
-    city: 'Los Angeles',
-    strategy: 'Domínio Pop & Mainstream Global',
-    budget: 8500000,
-    reputation: 88,
-    prestige: 92,
-    color: '#3B82F6',
-    founded_year: 2008,
-  },
-  {
-    name: 'Vértice Som',
-    country: 'Brasil',
-    city: 'São Paulo',
-    strategy: 'Potência Nacional, Funk, MPB & Sertanejo',
-    budget: 4200000,
-    reputation: 79,
-    prestige: 81,
-    color: '#8B5CF6',
-    founded_year: 2014,
-  },
-  {
-    name: 'Nocturne Syndicate',
-    country: 'Reino Unido',
-    city: 'Londres',
-    strategy: 'Vanguarda Eletrônica, Rock & Indie',
-    budget: 5100000,
-    reputation: 82,
-    prestige: 85,
-    color: '#6366F1',
-    founded_year: 2011,
-  },
-  {
-    name: 'Solstice Urban',
-    country: 'Canadá',
-    city: 'Toronto',
-    strategy: 'Hip-Hop, Trap & R&B de Alto Impacto',
-    budget: 6300000,
-    reputation: 84,
-    prestige: 86,
-    color: '#0EA5E9',
-    founded_year: 2016,
-  },
-];
-
-const SEED_ARTISTS: SeedArtistDef[] = [
-  // Signed to competitors initially (makes charts & rivals immediately alive)
-  {
-    stage_name: 'Aria Vance',
-    real_name: 'Aria Chen-Vance',
-    photo_url: '/src/assets/images/artist_portrait_pop_1796931290584.jpg',
+    stage_name: 'Taylor Swift',
+    real_name: 'Taylor Alison Swift',
     nationality: 'Estados Unidos',
-    genres: ['Pop', 'Synth-Pop'],
-    pop_overall: 86,
-    pop_nat: 88,
-    pop_intl: 84,
-    talent: 89,
-    potential: 93,
-    reputation: 85,
-    engagement: 82,
-    market_value: 2400000,
-    competitorIndex: 0,
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Synth-Pop', 'Country'],
+    pop_overall: 98,
+    pop_nat: 99,
+    pop_intl: 97,
+    talent: 93,
+    potential: 96,
+    reputation: 95,
+    engagement: 98,
+    market_value: 4500000,
+    mbid: '20244d07-534f-4eff-b4d4-930878889970',
+    deezer_id: '12246',
+    real_label_key: 'republic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 34,
+    switch_interest: 12,
+    chart_rank: 1,
   },
   {
-    stage_name: 'Kaelen Mercer',
-    real_name: 'Kaelen O. Mercer',
-    photo_url: '/src/assets/images/artist_portrait_rap_1796931291189.jpg',
+    stage_name: 'The Weeknd',
+    real_name: 'Abel Makkonen Tesfaye',
     nationality: 'Canadá',
-    genres: ['Hip-Hop/Rap', 'R&B'],
-    pop_overall: 84,
-    pop_nat: 82,
-    pop_intl: 85,
+    artist_type: 'Artista Solo',
+    genres: ['R&B', 'Pop', 'Synth-Pop'],
+    pop_overall: 96,
+    pop_nat: 94,
+    pop_intl: 97,
+    talent: 92,
+    potential: 95,
+    reputation: 91,
+    engagement: 93,
+    market_value: 4100000,
+    mbid: 'c8b03190-306c-4120-bb0b-6f2ebfc06ea9',
+    deezer_id: '4050205',
+    real_label_key: 'republic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 28,
+    switch_interest: 18,
+    chart_rank: 2,
+  },
+  {
+    stage_name: 'Bad Bunny',
+    real_name: 'Benito Antonio Martínez Ocasio',
+    nationality: 'Porto Rico',
+    artist_type: 'Artista Solo',
+    genres: ['Latin', 'Trap', 'Hip-Hop/Rap'],
+    pop_overall: 95,
+    pop_nat: 97,
+    pop_intl: 93,
+    talent: 87,
+    potential: 92,
+    reputation: 89,
+    engagement: 95,
+    market_value: 3800000,
+    mbid: '89aa5ecb-59ad-46f5-b3eb-2d424e941f19',
+    deezer_id: '10583405',
+    real_label_key: 'sony_brasil', // Rimas Entertainment (distribuição Sony Music)
+    contract_status_type: 'distribution',
+    contract_months_remaining: 14,
+    switch_interest: 32,
+    chart_rank: 3,
+  },
+  {
+    stage_name: 'Billie Eilish',
+    real_name: "Billie Eilish Pirate Baird O'Connell",
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Indie', 'Eletrônica'],
+    pop_overall: 94,
+    pop_nat: 94,
+    pop_intl: 94,
+    talent: 91,
+    potential: 95,
+    reputation: 91,
+    engagement: 93,
+    market_value: 3400000,
+    mbid: 'f4abc0b5-3f7a-4eff-8f78-ac078dbce533',
+    deezer_id: '9635624',
+    real_label_key: 'interscope',
+    contract_status_type: 'signed',
+    contract_months_remaining: 22,
+    switch_interest: 24,
+    chart_rank: 4,
+  },
+  {
+    stage_name: 'Bruno Mars',
+    real_name: 'Peter Gene Hernandez',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'R&B', 'Soul'],
+    pop_overall: 94,
+    pop_nat: 93,
+    pop_intl: 95,
+    talent: 95,
+    potential: 96,
+    reputation: 93,
+    engagement: 90,
+    market_value: 3500000,
+    mbid: 'afb680f2-b6eb-4cd7-a70b-a63b25c763d5',
+    deezer_id: '429675',
+    real_label_key: 'atlantic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 26,
+    switch_interest: 20,
+    chart_rank: 5,
+  },
+  {
+    stage_name: 'Kendrick Lamar',
+    real_name: 'Kendrick Lamar Duckworth',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Hip-Hop/Rap'],
+    pop_overall: 93,
+    pop_nat: 95,
+    pop_intl: 90,
+    talent: 97,
+    potential: 98,
+    reputation: 95,
+    engagement: 92,
+    market_value: 3350000,
+    mbid: '381086ea-f511-4aba-bdf9-71c753dc5077',
+    deezer_id: '525046',
+    real_label_key: 'interscope',
+    contract_status_type: 'distribution',
+    contract_months_remaining: 10,
+    switch_interest: 36,
+    chart_rank: 6,
+  },
+  {
+    stage_name: 'Drake',
+    real_name: 'Aubrey Drake Graham',
+    nationality: 'Canadá',
+    artist_type: 'Artista Solo',
+    genres: ['Hip-Hop/Rap', 'R&B', 'Pop'],
+    pop_overall: 94,
+    pop_nat: 95,
+    pop_intl: 93,
+    talent: 88,
+    potential: 90,
+    reputation: 84,
+    engagement: 93,
+    market_value: 3900000,
+    mbid: '9fff2f8a-21e6-47de-a2b8-7f449929d43f',
+    deezer_id: '246791',
+    real_label_key: 'republic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 18,
+    switch_interest: 26,
+    chart_rank: 7,
+  },
+  {
+    stage_name: 'Coldplay',
+    real_name: 'Chris Martin, Jonny Buckland, Guy Berryman, Will Champion',
+    nationality: 'Reino Unido',
+    artist_type: 'Banda / Grupo',
+    genres: ['Rock', 'Pop', 'Indie'],
+    pop_overall: 91,
+    pop_nat: 92,
+    pop_intl: 93,
     talent: 90,
     potential: 92,
-    reputation: 80,
-    engagement: 84,
-    market_value: 2150000,
-    competitorIndex: 3,
+    reputation: 92,
+    engagement: 89,
+    market_value: 3050000,
+    mbid: 'cc197bad-dc9c-440d-a5b5-d52ba2e14234',
+    deezer_id: '892',
+    real_label_key: 'parlophone',
+    contract_status_type: 'signed',
+    contract_months_remaining: 30,
+    switch_interest: 16,
+    chart_rank: 8,
   },
   {
-    stage_name: 'Marina Costa',
-    real_name: 'Marina Albuquerque Costa',
-    photo_url: '',
-    nationality: 'Brasil',
-    genres: ['Pop', 'MPB'],
-    pop_overall: 78,
-    pop_nat: 91,
-    pop_intl: 58,
-    talent: 84,
-    potential: 89,
-    reputation: 82,
-    engagement: 86,
-    market_value: 1450000,
-    competitorIndex: 1,
+    stage_name: 'Beyoncé',
+    real_name: 'Beyoncé Giselle Knowles-Carter',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'R&B', 'Soul'],
+    pop_overall: 92,
+    pop_nat: 95,
+    pop_intl: 90,
+    talent: 96,
+    potential: 97,
+    reputation: 96,
+    engagement: 92,
+    market_value: 3600000,
+    mbid: '859d0860-d480-4efd-970c-c05d5f1776b8',
+    deezer_id: '145',
+    real_label_key: 'columbia',
+    contract_status_type: 'signed',
+    contract_months_remaining: 24,
+    switch_interest: 15,
+    chart_rank: 9,
   },
   {
-    stage_name: 'The Glass Static',
-    real_name: 'Banda (Londres)',
-    photo_url: '',
+    stage_name: 'Dua Lipa',
+    real_name: 'Dua Lipa',
     nationality: 'Reino Unido',
-    genres: ['Rock', 'Indie'],
-    pop_overall: 75,
-    pop_nat: 83,
-    pop_intl: 70,
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Synth-Pop', 'Eletrônica'],
+    pop_overall: 89,
+    pop_nat: 91,
+    pop_intl: 90,
     talent: 86,
-    potential: 87,
-    reputation: 84,
-    engagement: 77,
-    market_value: 1300000,
-    competitorIndex: 2,
-  },
-  {
-    stage_name: 'MC Ruanzin',
-    real_name: 'Ruan Felipe Tavares',
-    photo_url: '',
-    nationality: 'Brasil',
-    genres: ['Funk', 'Hip-Hop/Rap'],
-    pop_overall: 74,
-    pop_nat: 89,
-    pop_intl: 49,
-    talent: 77,
-    potential: 86,
-    reputation: 72,
-    engagement: 88,
-    market_value: 980000,
-    competitorIndex: 1,
-  },
-  {
-    stage_name: 'Sora Takahashi',
-    real_name: 'Sora Takahashi',
-    photo_url: '',
-    nationality: 'Japão',
-    genres: ['Eletrônica', 'Pop'],
-    pop_overall: 76,
-    pop_nat: 85,
-    pop_intl: 72,
-    talent: 88,
     potential: 91,
-    reputation: 81,
-    engagement: 79,
-    market_value: 1350000,
-    competitorIndex: 2,
+    reputation: 87,
+    engagement: 86,
+    market_value: 2450000,
+    mbid: '6f1a58bf-9b1b-49cf-a44a-6cefad7ae04f',
+    deezer_id: '8706544',
+    real_label_key: 'warner_records',
+    contract_status_type: 'signed',
+    contract_months_remaining: 20,
+    switch_interest: 29,
+    chart_rank: 10,
   },
   {
-    stage_name: 'Mateo Solís',
-    real_name: 'Mateo Solís Herrera',
-    photo_url: '',
-    nationality: 'Colômbia',
-    genres: ['Latin', 'Pop'],
-    pop_overall: 81,
-    pop_nat: 87,
-    pop_intl: 78,
-    talent: 83,
-    potential: 88,
-    reputation: 79,
-    engagement: 85,
-    market_value: 1750000,
-    competitorIndex: 0,
-  },
-  {
-    stage_name: 'Dante Sterling',
-    real_name: 'Dante R. Sterling',
-    photo_url: '',
+    stage_name: 'SZA',
+    real_name: 'Solána Imani Rowe',
     nationality: 'Estados Unidos',
-    genres: ['R&B', 'Soul'],
-    pop_overall: 73,
-    pop_nat: 77,
-    pop_intl: 69,
-    talent: 87,
-    potential: 90,
-    reputation: 78,
-    engagement: 75,
-    market_value: 1100000,
-    competitorIndex: 3,
-  },
-
-  // Free Agents (available for player scouting & signing across tiers!)
-  {
-    stage_name: 'Lívia Moraes',
-    real_name: 'Lívia Moraes Guimarães',
-    photo_url: '/src/assets/images/artist_portrait_pop_1796931290584.jpg',
-    nationality: 'Brasil',
-    genres: ['Pop', 'R&B'],
-    pop_overall: 46,
-    pop_nat: 58,
-    pop_intl: 28,
-    talent: 79,
-    potential: 91,
-    reputation: 56,
-    engagement: 68,
-    market_value: 185000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Kairo Nogueira',
-    real_name: 'Caio Nogueira Dias',
-    photo_url: '/src/assets/images/artist_portrait_rap_1796931291189.jpg',
-    nationality: 'Brasil',
-    genres: ['Hip-Hop/Rap', 'Trap'],
-    pop_overall: 42,
-    pop_nat: 54,
-    pop_intl: 22,
-    talent: 76,
-    potential: 89,
-    reputation: 50,
-    engagement: 72,
-    market_value: 145000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Clara Salles',
-    real_name: 'Clara Salles',
-    photo_url: '',
-    nationality: 'Brasil',
-    genres: ['Sertanejo', 'Pop'],
-    pop_overall: 52,
-    pop_nat: 67,
-    pop_intl: 19,
-    talent: 74,
-    potential: 82,
-    reputation: 64,
-    engagement: 76,
-    market_value: 260000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Vespera',
-    real_name: 'Helena Valente',
-    photo_url: '',
-    nationality: 'Brasil',
-    genres: ['Eletrônica', 'Indie'],
-    pop_overall: 34,
-    pop_nat: 39,
-    pop_intl: 31,
-    talent: 82,
-    potential: 90,
-    reputation: 60,
-    engagement: 64,
-    market_value: 110000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Nolan Brooks',
-    real_name: 'Nolan Everett Brooks',
-    photo_url: '',
-    nationality: 'Estados Unidos',
-    genres: ['Rock', 'Indie'],
-    pop_overall: 48,
-    pop_nat: 53,
-    pop_intl: 43,
-    talent: 81,
-    potential: 86,
-    reputation: 62,
-    engagement: 67,
-    market_value: 210000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Zara Okafor',
-    real_name: 'Zara Chinelo Okafor',
-    photo_url: '',
-    nationality: 'Nigéria',
-    genres: ['Afrobeats', 'Pop', 'R&B'],
-    pop_overall: 55,
-    pop_nat: 64,
-    pop_intl: 51,
-    talent: 85,
+    artist_type: 'Artista Solo',
+    genres: ['R&B', 'Pop', 'Soul'],
+    pop_overall: 88,
+    pop_nat: 91,
+    pop_intl: 84,
+    talent: 90,
     potential: 94,
-    reputation: 69,
-    engagement: 79,
-    market_value: 340000,
-    competitorIndex: null,
+    reputation: 88,
+    engagement: 89,
+    market_value: 2250000,
+    mbid: '272989c8-5535-492d-a25c-9f58803e027f',
+    deezer_id: '5511859',
+    real_label_key: 'rca',
+    contract_status_type: 'signed',
+    contract_months_remaining: 15,
+    switch_interest: 34,
+    chart_rank: 11,
   },
   {
-    stage_name: 'Hugo & Bento',
-    real_name: 'Hugo Lima e Bento Prado',
-    photo_url: '',
-    nationality: 'Brasil',
-    genres: ['Sertanejo', 'MPB'],
-    pop_overall: 60,
-    pop_nat: 76,
-    pop_intl: 20,
-    talent: 78,
-    potential: 81,
-    reputation: 71,
-    engagement: 80,
-    market_value: 410000,
-    competitorIndex: null,
+    stage_name: 'Olivia Rodrigo',
+    real_name: 'Olivia Isabel Rodrigo',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Rock'],
+    pop_overall: 87,
+    pop_nat: 90,
+    pop_intl: 85,
+    talent: 87,
+    potential: 94,
+    reputation: 86,
+    engagement: 90,
+    market_value: 2150000,
+    mbid: '6925db17-f35e-42f3-a4eb-84ee6bf5d4b0',
+    deezer_id: '87930882',
+    real_label_key: 'interscope',
+    contract_status_type: 'signed',
+    contract_months_remaining: 19,
+    switch_interest: 25,
+    chart_rank: 12,
   },
   {
-    stage_name: 'Min-Jun Park',
-    real_name: 'Park Min-Jun',
-    photo_url: '',
+    stage_name: 'BTS',
+    real_name: 'RM, Jin, SUGA, j-hope, Jimin, V, Jung Kook',
     nationality: 'Coreia do Sul',
-    genres: ['Pop', 'Eletrônica'],
-    pop_overall: 63,
-    pop_nat: 72,
-    pop_intl: 59,
+    artist_type: 'Banda / Grupo',
+    genres: ['Pop', 'Hip-Hop/Rap', 'R&B'],
+    pop_overall: 93,
+    pop_nat: 98,
+    pop_intl: 92,
+    talent: 91,
+    potential: 94,
+    reputation: 94,
+    engagement: 99,
+    market_value: 4000000,
+    mbid: '0d79fe8e-ba27-4859-bb8c-2f255f346853',
+    deezer_id: '6982023',
+    real_label_key: 'hybe',
+    contract_status_type: 'signed',
+    contract_months_remaining: 32,
+    switch_interest: 10,
+    chart_rank: 13,
+  },
+  {
+    stage_name: 'Adele',
+    real_name: 'Adele Laurie Blue Adkins',
+    nationality: 'Reino Unido',
+    artist_type: 'Artista Solo',
+    genres: ['Soul', 'Pop'],
+    pop_overall: 89,
+    pop_nat: 94,
+    pop_intl: 90,
+    talent: 97,
+    potential: 97,
+    reputation: 95,
+    engagement: 88,
+    market_value: 3150000,
+    mbid: 'cc2c9c3c-b7bc-4b8b-84d8-4fbd8779e493',
+    deezer_id: '75798',
+    real_label_key: 'columbia',
+    contract_status_type: 'signed',
+    contract_months_remaining: 11,
+    switch_interest: 28,
+    chart_rank: 14,
+  },
+  {
+    stage_name: 'Anitta',
+    real_name: 'Larissa de Macedo Machado',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Funk', 'Latin'],
+    pop_overall: 86,
+    pop_nat: 95,
+    pop_intl: 80,
+    talent: 84,
+    potential: 90,
+    reputation: 84,
+    engagement: 89,
+    market_value: 2100000,
+    mbid: '220004f8-8c7b-4f88-a76c-110b8d726179',
+    deezer_id: '4390053',
+    real_label_key: 'republic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 16,
+    switch_interest: 38,
+    chart_rank: 15,
+  },
+  {
+    stage_name: 'Alok',
+    real_name: 'Alok Achkar Peres Petrillo',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Eletrônica', 'Pop'],
+    pop_overall: 84,
+    pop_nat: 91,
+    pop_intl: 82,
+    talent: 86,
+    potential: 90,
+    reputation: 87,
+    engagement: 84,
+    market_value: 1850000,
+    mbid: '046166ea-1929-424c-a598-cd6805f97e6e',
+    deezer_id: '5328209',
+    real_label_key: 'sony_brasil',
+    contract_status_type: 'distribution',
+    contract_months_remaining: 8,
+    switch_interest: 46,
+    chart_rank: 16,
+  },
+  {
+    stage_name: 'Jorge & Mateus',
+    real_name: 'Jorge Alves Barcelos & Mateus Pedro Liduário de Oliveira',
+    nationality: 'Brasil',
+    artist_type: 'Banda / Grupo',
+    genres: ['Sertanejo'],
+    pop_overall: 83,
+    pop_nat: 95,
+    pop_intl: 42,
+    talent: 86,
+    potential: 88,
+    reputation: 89,
+    engagement: 90,
+    market_value: 1720000,
+    mbid: 'b50ff1cc-1f5e-4e92-a301-1a7c4d034f57',
+    deezer_id: '335302',
+    real_label_key: 'som_livre',
+    contract_status_type: 'signed',
+    contract_months_remaining: 12,
+    switch_interest: 35,
+    chart_rank: 17,
+  },
+  {
+    stage_name: 'Matuê',
+    real_name: 'Matheus Brasileiro Aguiar',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Trap', 'Hip-Hop/Rap'],
+    pop_overall: 82,
+    pop_nat: 92,
+    pop_intl: 50,
     talent: 86,
     potential: 92,
-    reputation: 74,
-    engagement: 87,
-    market_value: 580000,
-    competitorIndex: null,
+    reputation: 83,
+    engagement: 93,
+    market_value: 1450000,
+    mbid: '37e2ef2d-1f45-4c69-880f-1cf9bb8276b9',
+    deezer_id: '13430037',
+    real_label_key: '30praum',
+    contract_status_type: 'independent',
+    contract_months_remaining: 18,
+    switch_interest: 22,
+    chart_rank: 18,
   },
   {
-    stage_name: 'Banda Horizonte',
-    real_name: 'Coletivo Horizonte',
-    photo_url: '',
-    nationality: 'Brasil',
-    genres: ['Rock', 'MPB'],
-    pop_overall: 38,
-    pop_nat: 49,
-    pop_intl: 18,
-    talent: 75,
-    potential: 84,
-    reputation: 58,
-    engagement: 66,
-    market_value: 120000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Camille Laurent',
-    real_name: 'Camille Laurent',
-    photo_url: '',
-    nationality: 'França',
-    genres: ['Eletrônica', 'Pop'],
-    pop_overall: 50,
-    pop_nat: 59,
-    pop_intl: 46,
-    talent: 83,
-    potential: 88,
-    reputation: 66,
-    engagement: 70,
-    market_value: 250000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Jota Beats',
-    real_name: 'João Victor Peixoto',
-    photo_url: '',
-    nationality: 'Brasil',
-    genres: ['Funk', 'Eletrônica'],
-    pop_overall: 44,
-    pop_nat: 56,
-    pop_intl: 25,
-    talent: 74,
-    potential: 87,
-    reputation: 54,
-    engagement: 73,
-    market_value: 155000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Elena Navarro',
-    real_name: 'Elena Navarro Ruiz',
-    photo_url: '',
+    stage_name: 'Rosalía',
+    real_name: 'Rosalia Vila Tobella',
     nationality: 'Espanha',
-    genres: ['Latin', 'Pop'],
-    pop_overall: 58,
+    artist_type: 'Artista Solo',
+    genres: ['Latin', 'Pop', 'Eletrônica'],
+    pop_overall: 83,
+    pop_nat: 90,
+    pop_intl: 81,
+    talent: 92,
+    potential: 95,
+    reputation: 88,
+    engagement: 86,
+    market_value: 1620000,
+    mbid: '888c8b68-7a72-4a22-ab35-a3f0796a951b',
+    deezer_id: '11579564',
+    real_label_key: 'columbia',
+    contract_status_type: 'signed',
+    contract_months_remaining: 14,
+    switch_interest: 34,
+    chart_rank: 19,
+  },
+  {
+    stage_name: 'Arctic Monkeys',
+    real_name: "Alex Turner, Jamie Cook, Nick O'Malley, Matt Helders",
+    nationality: 'Reino Unido',
+    artist_type: 'Banda / Grupo',
+    genres: ['Rock', 'Indie'],
+    pop_overall: 85,
+    pop_nat: 89,
+    pop_intl: 86,
+    talent: 92,
+    potential: 93,
+    reputation: 91,
+    engagement: 88,
+    market_value: 1890000,
+    mbid: 'ada7a83c-e3e1-40f1-93f9-3e73dbc9298a',
+    deezer_id: '1007',
+    real_label_key: null, // Domino Recording Co (não está na lista de majors -> independente disponível)
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 55,
+    chart_rank: 20,
+  },
+  // Independentes / Disponíveis reais para início de carreira do jogador
+  {
+    stage_name: 'Ludmilla',
+    real_name: 'Ludmila Oliveira da Silva',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Funk', 'Pop', 'R&B'],
+    pop_overall: 81,
+    pop_nat: 90,
+    pop_intl: 58,
+    talent: 85,
+    potential: 91,
+    reputation: 82,
+    engagement: 88,
+    market_value: 620000,
+    mbid: '429f5cb1-4b9b-4191-a9e8-2a3d95a6337f',
+    deezer_id: '7579803',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 68,
+    chart_rank: 21,
+  },
+  {
+    stage_name: 'Pabllo Vittar',
+    real_name: 'Phabullo Rodrigues da Silva',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Eletrônica'],
+    pop_overall: 75,
+    pop_nat: 85,
+    pop_intl: 59,
+    talent: 82,
+    potential: 89,
+    reputation: 79,
+    engagement: 86,
+    market_value: 440000,
+    mbid: '1b8b4232-9b86-4550-a31d-885eb1d2ec80',
+    deezer_id: '9548400',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 72,
+    chart_rank: 22,
+  },
+  {
+    stage_name: 'Marisa Monte',
+    real_name: 'Marisa de Azevedo Monte',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['MPB', 'Pop'],
+    pop_overall: 76,
+    pop_nat: 89,
+    pop_intl: 58,
+    talent: 94,
+    potential: 94,
+    reputation: 95,
+    engagement: 82,
+    market_value: 490000,
+    mbid: 'f81f19b9-c76e-43ac-8656-bb56071785fb',
+    deezer_id: '7858',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 58,
+    chart_rank: 23,
+  },
+  {
+    stage_name: "Racionais MC's",
+    real_name: 'Mano Brown, Ice Blue, Edi Rock, KL Jay',
+    nationality: 'Brasil',
+    artist_type: 'Banda / Grupo',
+    genres: ['Hip-Hop/Rap'],
+    pop_overall: 78,
+    pop_nat: 93,
+    pop_intl: 42,
+    talent: 96,
+    potential: 96,
+    reputation: 97,
+    engagement: 91,
+    market_value: 540000,
+    mbid: '247d3c23-4ef5-4b11-94aa-5e0177f1d9ea',
+    deezer_id: '335316',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 45,
+    chart_rank: 24,
+  },
+  {
+    stage_name: 'Caetano Veloso',
+    real_name: 'Caetano Emanuel Viana Teles Veloso',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['MPB', 'Rock'],
+    pop_overall: 75,
+    pop_nat: 90,
+    pop_intl: 63,
+    talent: 97,
+    potential: 97,
+    reputation: 98,
+    engagement: 80,
+    market_value: 480000,
+    mbid: 'f07dbc2f-317b-470f-bad4-5f1b0eb6faf1',
+    deezer_id: '4174',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 50,
+    chart_rank: 25,
+  },
+  {
+    stage_name: 'Ivete Sangalo',
+    real_name: 'Ivete Maria Dias de Sangalo Cady',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'MPB'],
+    pop_overall: 79,
+    pop_nat: 93,
+    pop_intl: 46,
+    talent: 88,
+    potential: 89,
+    reputation: 92,
+    engagement: 88,
+    market_value: 560000,
+    mbid: '7e506c9f-f82f-4e85-b66e-d5e64137a109',
+    deezer_id: '5303',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 60,
+    chart_rank: 26,
+  },
+  {
+    stage_name: 'Liniker',
+    real_name: 'Liniker de Barros Ferreira Campos',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['MPB', 'Soul', 'R&B'],
+    pop_overall: 68,
+    pop_nat: 79,
+    pop_intl: 48,
+    talent: 91,
+    potential: 94,
+    reputation: 86,
+    engagement: 82,
+    market_value: 265000,
+    mbid: 'fd6c6d92-5d47-4a7d-9eb5-9072bd4e6c78',
+    deezer_id: '9548354',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 76,
+    chart_rank: 27,
+  },
+  {
+    stage_name: 'Jão',
+    real_name: 'João Vitor Romania Balbino',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Indie'],
+    pop_overall: 73,
+    pop_nat: 85,
+    pop_intl: 38,
+    talent: 83,
+    potential: 90,
+    reputation: 81,
+    engagement: 89,
+    market_value: 340000,
+    mbid: 'd1c8812d-8203-48cf-b570-c67ec278349d',
+    deezer_id: '10443173',
+    real_label_key: 'um_brasil',
+    contract_status_type: 'signed',
+    contract_months_remaining: 5, // Prestes a vencer!
+    switch_interest: 65,
+    chart_rank: 28,
+  },
+  {
+    stage_name: 'Djavan',
+    real_name: 'Djavan Caetano Viana',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['MPB', 'Soul', 'Pop'],
+    pop_overall: 77,
+    pop_nat: 91,
+    pop_intl: 54,
+    talent: 96,
+    potential: 96,
+    reputation: 96,
+    engagement: 84,
+    market_value: 460000,
+    mbid: '653599a5-994f-448f-9db1-7288fb9b8b0b',
+    deezer_id: '7859',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 64,
+    chart_rank: 29,
+  },
+  {
+    stage_name: 'Sabrina Carpenter',
+    real_name: 'Sabrina Annlynn Carpenter',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Synth-Pop'],
+    pop_overall: 91,
+    pop_nat: 93,
+    pop_intl: 89,
+    talent: 85,
+    potential: 93,
+    reputation: 86,
+    engagement: 91,
+    market_value: 2600000,
+    mbid: '1882fe91-cdd9-49c9-9956-8e06a3810bd4',
+    deezer_id: '1176900',
+    real_label_key: 'island',
+    contract_status_type: 'signed',
+    contract_months_remaining: 21,
+    switch_interest: 24,
+    chart_rank: 30,
+  },
+  {
+    stage_name: 'Travis Scott',
+    real_name: 'Jacques Bermon Webster II',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Trap', 'Hip-Hop/Rap'],
+    pop_overall: 90,
+    pop_nat: 92,
+    pop_intl: 88,
+    talent: 87,
+    potential: 91,
+    reputation: 82,
+    engagement: 93,
+    market_value: 2750000,
+    mbid: 'e4a51f17-a57b-47b1-b37b-f552d0f8e9e6',
+    deezer_id: '4495513',
+    real_label_key: 'epic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 16,
+    switch_interest: 31,
+    chart_rank: 31,
+  },
+  {
+    stage_name: 'Ariana Grande',
+    real_name: 'Ariana Grande-Butera',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'R&B'],
+    pop_overall: 92,
+    pop_nat: 93,
+    pop_intl: 92,
+    talent: 93,
+    potential: 95,
+    reputation: 88,
+    engagement: 92,
+    market_value: 3100000,
+    mbid: 'f4fdbb4c-e4b7-47a6-b83b-a397504ab4d5',
+    deezer_id: '1562681',
+    real_label_key: 'republic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 25,
+    switch_interest: 19,
+    chart_rank: 32,
+  },
+  {
+    stage_name: 'Charli xcx',
+    real_name: 'Charlotte Emma Aitchison',
+    nationality: 'Reino Unido',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Eletrônica'],
+    pop_overall: 85,
+    pop_nat: 87,
+    pop_intl: 84,
+    talent: 88,
+    potential: 92,
+    reputation: 86,
+    engagement: 89,
+    market_value: 1750000,
+    mbid: '260b6184-8828-48eb-945c-bc4cb6fc34ca',
+    deezer_id: '417488',
+    real_label_key: 'atlantic',
+    contract_status_type: 'signed',
+    contract_months_remaining: 9,
+    switch_interest: 42,
+    chart_rank: 33,
+  },
+  {
+    stage_name: 'Chappell Roan',
+    real_name: 'Kayleigh Rose Amstutz',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Synth-Pop', 'Indie'],
+    pop_overall: 84,
+    pop_nat: 88,
+    pop_intl: 78,
+    talent: 87,
+    potential: 94,
+    reputation: 84,
+    engagement: 91,
+    market_value: 1580000,
+    mbid: '332458aa-33f2-4a4c-a6bb-3f93fc271e30',
+    deezer_id: '13097273',
+    real_label_key: 'island',
+    contract_status_type: 'signed',
+    contract_months_remaining: 17,
+    switch_interest: 30,
+    chart_rank: 34,
+  },
+  {
+    stage_name: 'Lana Del Rey',
+    real_name: 'Elizabeth Woolridge Grant',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Indie', 'Pop', 'Rock'],
+    pop_overall: 88,
+    pop_nat: 90,
+    pop_intl: 87,
+    talent: 92,
+    potential: 93,
+    reputation: 90,
+    engagement: 91,
+    market_value: 2300000,
+    mbid: 'b7539c32-53e7-4908-bda3-81449c367da6',
+    deezer_id: '1424821',
+    real_label_key: 'interscope',
+    contract_status_type: 'signed',
+    contract_months_remaining: 6, // Prestes a vencer
+    switch_interest: 52,
+    chart_rank: 35,
+  },
+  {
+    stage_name: 'Lady Gaga',
+    real_name: 'Stefani Joanne Angelina Germanotta',
+    nationality: 'Estados Unidos',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Eletrônica', 'Rock'],
+    pop_overall: 91,
+    pop_nat: 92,
+    pop_intl: 92,
+    talent: 95,
+    potential: 95,
+    reputation: 93,
+    engagement: 90,
+    market_value: 3000000,
+    mbid: '650e7db6-b795-4eb5-a702-5ea2fc46c848',
+    deezer_id: '75491',
+    real_label_key: 'interscope',
+    contract_status_type: 'signed',
+    contract_months_remaining: 20,
+    switch_interest: 22,
+    chart_rank: 36,
+  },
+  {
+    stage_name: 'Henrique & Juliano',
+    real_name: 'Ricelly Henrique Tavares Reis & Edson Alves dos Reis Junior',
+    nationality: 'Brasil',
+    artist_type: 'Banda / Grupo',
+    genres: ['Sertanejo'],
+    pop_overall: 84,
+    pop_nat: 96,
+    pop_intl: 40,
+    talent: 85,
+    potential: 88,
+    reputation: 88,
+    engagement: 92,
+    market_value: 1650000,
+    mbid: 'bf7db057-033e-4eb8-be4d-f8d33f1e5130',
+    deezer_id: '4174881',
+    real_label_key: null, // Virgin Music / independente
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 54,
+    chart_rank: 37,
+  },
+  {
+    stage_name: 'Ana Castela',
+    real_name: 'Ana Flávia Castela',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Sertanejo', 'Pop'],
+    pop_overall: 82,
+    pop_nat: 94,
+    pop_intl: 42,
+    talent: 82,
+    potential: 92,
+    reputation: 84,
+    engagement: 91,
+    market_value: 1420000,
+    mbid: '',
+    deezer_id: '132458422',
+    real_label_key: 'sony_brasil',
+    contract_status_type: 'distribution',
+    contract_months_remaining: 10,
+    switch_interest: 44,
+    chart_rank: 38,
+  },
+  {
+    stage_name: 'MC Kevin o Chris',
+    real_name: 'Kevin de Oliveira',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Funk'],
+    pop_overall: 74,
+    pop_nat: 86,
+    pop_intl: 45,
+    talent: 80,
+    potential: 86,
+    reputation: 77,
+    engagement: 85,
+    market_value: 320000,
+    mbid: '',
+    deezer_id: '53600402',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 74,
+    chart_rank: 39,
+  },
+  {
+    stage_name: 'Baco Exu do Blues',
+    real_name: 'Diogo Álvaro Ferreira Moncorvo',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Hip-Hop/Rap', 'MPB', 'R&B'],
+    pop_overall: 72,
+    pop_nat: 83,
+    pop_intl: 40,
+    talent: 90,
+    potential: 93,
+    reputation: 86,
+    engagement: 86,
+    market_value: 295000,
+    mbid: '54e8d208-0a9c-4e11-b03a-d62f5a989b48',
+    deezer_id: '10142758',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 70,
+    chart_rank: 40,
+  },
+  // Artistas reais de nicho, médio porte, emergentes e independentes (acessíveis no início da gravadora)
+  {
+    stage_name: 'Justice',
+    real_name: 'Gaspard Augé & Xavier de Rosnay',
+    nationality: 'França',
+    artist_type: 'Banda / Grupo',
+    genres: ['Eletrônica', 'Indie', 'Rock'],
+    pop_overall: 71,
+    pop_nat: 79,
+    pop_intl: 69,
+    talent: 89,
+    potential: 86,
+    reputation: 86,
+    engagement: 74,
+    market_value: 950000,
+    mbid: '309c62ba-7a22-4277-9f67-4a162526d18a',
+    deezer_id: '1395',
+    real_label_key: null, // Ed Banger / Because Music -> independente disponível
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 48,
+    chart_rank: 68,
+    trend_score: 86,
+    trend_reason: 'Pico de exposição em jogos, cinema e festivais eletrônicos — tendência alta sem alterar porte consolidado.',
+    cultural_relevance: 87,
+    commercial_relevance: 66,
+    catalog_strength: 79,
+  },
+  {
+    stage_name: 'PinkPantheress',
+    real_name: 'Victoria Beverley Walker',
+    nationality: 'Reino Unido',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Eletrônica', 'R&B'],
+    pop_overall: 76,
+    pop_nat: 80,
+    pop_intl: 74,
+    talent: 82,
+    potential: 90,
+    reputation: 79,
+    engagement: 83,
+    market_value: 1400000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: 'warner_records',
+    contract_status_type: 'signed',
+    contract_months_remaining: 15,
+    switch_interest: 32,
+    chart_rank: 52,
+    trend_score: 79,
+  },
+  {
+    stage_name: 'Fontaines D.C.',
+    real_name: 'Grian Chatten, Carlos O\'Connell, Conor Curley, Conor Deegan III, Tom Coll',
+    nationality: 'Irlanda',
+    artist_type: 'Banda / Grupo',
+    genres: ['Rock', 'Indie'],
+    pop_overall: 68,
+    pop_nat: 82,
+    pop_intl: 64,
+    talent: 88,
+    potential: 90,
+    reputation: 85,
+    engagement: 78,
+    market_value: 680000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: 'xl_recordings',
+    contract_status_type: 'signed',
+    contract_months_remaining: 11,
+    switch_interest: 40,
+    chart_rank: 85,
+    cultural_relevance: 86,
+  },
+  {
+    stage_name: 'Men I Trust',
+    real_name: 'Emmanuelle Proulx, Jessy Caron, Dragos Chiriac',
+    nationality: 'Canadá',
+    artist_type: 'Banda / Grupo',
+    genres: ['Indie', 'Eletrônica'],
+    pop_overall: 63,
+    pop_nat: 68,
+    pop_intl: 60,
+    talent: 84,
+    potential: 84,
+    reputation: 79,
+    engagement: 77,
+    market_value: 420000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 62,
+    chart_rank: 120,
+    cultural_relevance: 78,
+  },
+  {
+    stage_name: 'beabadoobee',
+    real_name: 'Beatrice Kristi Laus',
+    nationality: 'Reino Unido',
+    artist_type: 'Artista Solo',
+    genres: ['Indie', 'Rock', 'Pop'],
+    pop_overall: 71,
+    pop_nat: 75,
+    pop_intl: 68,
+    talent: 83,
+    potential: 89,
+    reputation: 78,
+    engagement: 82,
+    market_value: 760000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 58,
+    chart_rank: 78,
+  },
+  {
+    stage_name: 'Marina Sena',
+    real_name: 'Marina de Oliveira Sena',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'MPB', 'Indie'],
+    pop_overall: 62,
+    pop_nat: 78,
+    pop_intl: 38,
+    talent: 83,
+    potential: 89,
+    reputation: 78,
+    engagement: 80,
+    market_value: 310000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 72,
+    chart_rank: 135,
+  },
+  {
+    stage_name: "BK'",
+    real_name: 'Abebe Bikila Costa Santos',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Hip-Hop/Rap', 'Trap'],
+    pop_overall: 61,
+    pop_nat: 79,
+    pop_intl: 28,
+    talent: 88,
+    potential: 89,
+    reputation: 84,
+    engagement: 81,
+    market_value: 290000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 74,
+    chart_rank: 148,
+    cultural_relevance: 84,
+  },
+  {
+    stage_name: 'Luedji Luna',
+    real_name: 'Luedji Gomes Santa Rita',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['MPB', 'Soul', 'R&B'],
+    pop_overall: 52,
+    pop_nat: 67,
+    pop_intl: 30,
+    talent: 88,
+    potential: 88,
+    reputation: 82,
+    engagement: 74,
+    market_value: 145000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 76,
+    chart_rank: 240,
+    cultural_relevance: 85,
+  },
+  {
+    stage_name: 'Yago Oproprio',
+    real_name: 'Yago de Souza',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Hip-Hop/Rap', 'MPB'],
+    pop_overall: 54,
+    pop_nat: 70,
+    pop_intl: 26,
+    talent: 82,
+    potential: 89,
+    reputation: 74,
+    engagement: 79,
+    market_value: 165000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 78,
+    chart_rank: 225,
+    trend_score: 76,
+  },
+  {
+    stage_name: 'FBC',
+    real_name: 'Fabrício Soares Teixeira',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Hip-Hop/Rap', 'Funk'],
+    pop_overall: 51,
+    pop_nat: 68,
+    pop_intl: 24,
+    talent: 85,
+    potential: 86,
+    reputation: 79,
+    engagement: 75,
+    market_value: 130000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 78,
+    chart_rank: 265,
+    cultural_relevance: 80,
+  },
+  {
+    stage_name: 'Terno Rei',
+    real_name: 'Ale Sater, Bruno Paschoal, Greg Maya, Luis Cardoso',
+    nationality: 'Brasil',
+    artist_type: 'Banda / Grupo',
+    genres: ['Indie', 'Rock'],
+    pop_overall: 47,
+    pop_nat: 64,
+    pop_intl: 22,
+    talent: 82,
+    potential: 85,
+    reputation: 77,
+    engagement: 73,
+    market_value: 95000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 80,
+    chart_rank: 340,
+    cultural_relevance: 76,
+  },
+  {
+    stage_name: 'Rachel Reis',
+    real_name: 'Rachel Reis',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['MPB', 'Pop'],
+    pop_overall: 43,
+    pop_nat: 58,
+    pop_intl: 18,
+    talent: 81,
+    potential: 88,
+    reputation: 72,
+    engagement: 70,
+    market_value: 68000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 84,
+    chart_rank: 450,
+    trend_score: 68,
+  },
+  {
+    stage_name: 'Urias',
+    real_name: 'Lorena Urias Martins da Silva',
+    nationality: 'Brasil',
+    artist_type: 'Artista Solo',
+    genres: ['Pop', 'Eletrônica', 'R&B'],
+    pop_overall: 44,
+    pop_nat: 57,
+    pop_intl: 24,
+    talent: 80,
+    potential: 86,
+    reputation: 74,
+    engagement: 72,
+    market_value: 75000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 82,
+    chart_rank: 420,
+    cultural_relevance: 74,
+  },
+  {
+    stage_name: 'Black Pantera',
+    real_name: 'Charles Gama, Chaene da Gama, Rodrigo Augusto',
+    nationality: 'Brasil',
+    artist_type: 'Banda / Grupo',
+    genres: ['Rock'],
+    pop_overall: 38,
+    pop_nat: 52,
+    pop_intl: 20,
+    talent: 83,
+    potential: 84,
+    reputation: 78,
+    engagement: 71,
+    market_value: 45000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 85,
+    chart_rank: 580,
+    cultural_relevance: 79,
+  },
+  {
+    stage_name: 'Wet Leg',
+    real_name: 'Rhian Teasdale & Hester Chambers',
+    nationality: 'Reino Unido',
+    artist_type: 'Banda / Grupo',
+    genres: ['Indie', 'Rock'],
+    pop_overall: 57,
     pop_nat: 68,
     pop_intl: 54,
     talent: 82,
-    potential: 89,
-    reputation: 70,
-    engagement: 78,
-    market_value: 430000,
-    competitorIndex: null,
+    potential: 86,
+    reputation: 79,
+    engagement: 73,
+    market_value: 215000,
+    mbid: '',
+    deezer_id: '',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 64,
+    chart_rank: 185,
   },
   {
-    stage_name: 'Rael Duarte',
-    real_name: 'Rafael Duarte',
-    photo_url: '',
+    stage_name: 'Céu',
+    real_name: 'Maria do Céu Whitaker Poças',
     nationality: 'Brasil',
-    genres: ['MPB', 'Indie'],
-    pop_overall: 29,
-    pop_nat: 36,
-    pop_intl: 15,
-    talent: 80,
-    potential: 88,
-    reputation: 59,
-    engagement: 63,
-    market_value: 85000,
-    competitorIndex: null,
-  },
-  {
-    stage_name: 'Devon Cole',
-    real_name: 'Devon Cole',
-    photo_url: '',
-    nationality: 'Reino Unido',
-    genres: ['R&B', 'Hip-Hop/Rap'],
-    pop_overall: 54,
-    pop_nat: 61,
-    pop_intl: 49,
-    talent: 84,
-    potential: 90,
-    reputation: 67,
-    engagement: 74,
-    market_value: 320000,
-    competitorIndex: null,
+    artist_type: 'Artista Solo',
+    genres: ['MPB', 'Soul', 'Eletrônica'],
+    pop_overall: 50,
+    pop_nat: 64,
+    pop_intl: 38,
+    talent: 89,
+    potential: 86,
+    reputation: 84,
+    engagement: 71,
+    market_value: 120000,
+    mbid: '5f5d155d-d6aa-4c87-9f2b-3029ec599605',
+    deezer_id: '7860',
+    real_label_key: null,
+    contract_status_type: 'independent',
+    contract_months_remaining: 0,
+    switch_interest: 72,
+    chart_rank: 290,
+    cultural_relevance: 83,
   },
 ];
 
-const INITIAL_RELEASES = [
-  { artistIdx: 0, title: 'Velvet Horizon', type: 'album', genre: 'Pop', streams: 24500000, monthly: 4200000, quality: 88, hype: 85 },
-  { artistIdx: 1, title: 'Midnight Concrete', type: 'album', genre: 'Hip-Hop/Rap', streams: 21200000, monthly: 3800000, quality: 89, hype: 83 },
-  { artistIdx: 2, title: 'Sol de Outubro', type: 'album', genre: 'Pop', streams: 14800000, monthly: 2900000, quality: 84, hype: 79 },
-  { artistIdx: 3, title: 'Analog Ghosts', type: 'album', genre: 'Rock', streams: 11400000, monthly: 1850000, quality: 86, hype: 75 },
-  { artistIdx: 4, title: 'Baile do Futuro', type: 'single', genre: 'Funk', streams: 16200000, monthly: 3400000, quality: 78, hype: 84 },
-  { artistIdx: 5, title: 'Kyoto Pulse', type: 'ep', genre: 'Eletrônica', streams: 9800000, monthly: 1750000, quality: 87, hype: 76 },
-  { artistIdx: 6, title: 'Fuego y Sombra', type: 'single', genre: 'Latin', streams: 19400000, monthly: 3950000, quality: 85, hype: 86 },
-  { artistIdx: 7, title: 'After Hours Blues', type: 'single', genre: 'R&B', streams: 8600000, monthly: 1500000, quality: 86, hype: 74 },
-];
+export function ensureExpansionWorldData(careerId: number): void {
+  ensureRealCompetitorLabelsForCareer(careerId);
 
-export function seedCareerWorld(careerId: number, labelId: number, startYear: number, startMonth: number, labelName: string, labelBalance: number, labelCountry: string): void {
-  const insertComp = db.prepare(`
-    INSERT INTO competitor_labels (career_id, name, country, city, strategy, budget, reputation, prestige, color, founded_year)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const compIds: number[] = [];
-  for (const c of SEED_COMPETITORS) {
-    const res = insertComp.run(careerId, c.name, c.country, c.city, c.strategy, c.budget, c.reputation, c.prestige, c.color, c.founded_year);
-    compIds.push(Number(res.lastInsertRowid));
+  const plCount = (db.prepare('SELECT COUNT(*) as cnt FROM playlists WHERE career_id = ?').get(careerId) as any).cnt;
+  if (plCount === 0) {
+    const insPl = db.prepare(`
+      INSERT INTO playlists (career_id, name, playlist_type, genre, followers, min_popularity, entries_json)
+      VALUES (?, ?, ?, ?, ?, ?, '[]')
+    `);
+    for (const pl of SEED_PLAYLISTS) {
+      insPl.run(careerId, pl.name, pl.playlist_type, pl.genre, pl.followers, pl.min_popularity);
+    }
   }
+
+  const catCount = (db.prepare('SELECT COUNT(*) as cnt FROM music_catalogs WHERE career_id = ?').get(careerId) as any).cnt;
+  if (catCount === 0) {
+    const comps = db.prepare('SELECT id, name, label_key FROM competitor_labels WHERE career_id = ?').all(careerId) as Array<{
+      id: number;
+      name: string;
+      label_key: string;
+    }>;
+    const byKey = new Map(comps.map((c) => [c.label_key, c]));
+    const catalogs = [
+      {
+        title: 'Acervo Clássico Pop & Adult Contemporary (2010–2018)',
+        owner_type: 'independent',
+        owner_id: 0,
+        owner_name: 'Fundo Independente de Masters',
+        genre: 'Pop',
+        track_count: 24,
+        valuation: 420000,
+        monthly_royalties: 18500,
+        artists: 'Acervo Pop Internacional',
+      },
+      {
+        title: 'Catálogo Urbano & Hip-Hop Masters',
+        owner_type: byKey.has('def_jam') ? 'competitor' : 'independent',
+        owner_id: byKey.get('def_jam')?.id || 0,
+        owner_name: byKey.get('def_jam')?.name || 'Coletivo Urbano',
+        genre: 'Trap',
+        track_count: 18,
+        valuation: 560000,
+        monthly_royalties: 24000,
+        artists: 'Coletânea Hip-Hop & Trap',
+      },
+      {
+        title: 'Sessões Acústicas MPB & Soul',
+        owner_type: byKey.has('um_brasil') ? 'competitor' : 'independent',
+        owner_id: byKey.get('um_brasil')?.id || 0,
+        owner_name: byKey.get('um_brasil')?.name || 'Acervo Brasilidades',
+        genre: 'MPB',
+        track_count: 32,
+        valuation: 680000,
+        monthly_royalties: 29500,
+        artists: 'Clássicos Acústicos Brasileiros',
+      },
+      {
+        title: 'Masters Britpop & Eletrônica UK',
+        owner_type: byKey.has('parlophone') ? 'competitor' : 'independent',
+        owner_id: byKey.get('parlophone')?.id || 0,
+        owner_name: byKey.get('parlophone')?.name || 'UK Masters',
+        genre: 'Eletrônica',
+        track_count: 16,
+        valuation: 490000,
+        monthly_royalties: 21000,
+        artists: 'Coletânea Club & Indie UK',
+      },
+    ];
+    const insCat = db.prepare(`
+      INSERT INTO music_catalogs (
+        career_id, title, owner_type, owner_id, owner_name, genre,
+        track_count, valuation, monthly_royalties, for_sale, original_artist_names
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    `);
+    for (const c of catalogs) {
+      insCat.run(
+        careerId,
+        c.title,
+        c.owner_type,
+        c.owner_id,
+        c.owner_name,
+        c.genre,
+        c.track_count,
+        c.valuation,
+        c.monthly_royalties,
+        c.artists
+      );
+    }
+  }
+
+  const trendCount = (db.prepare('SELECT COUNT(*) as cnt FROM trends WHERE career_id = ?').get(careerId) as any).cnt;
+  if (trendCount === 0) {
+    const career = db.prepare('SELECT current_year, current_month FROM careers WHERE id = ?').get(careerId) as any;
+    const yr = career?.current_year || 2025;
+    const mo = career?.current_month || 1;
+    db.prepare(`
+      INSERT INTO trends (career_id, title, trend_type, target_genre, region, intensity, duration_months, months_remaining, start_year, start_month, status)
+      VALUES (?, 'Onda Pop & Synth-Pop Global', 'Gênero em Ascensão', 'Pop', 'Global', 42, 4, 4, ?, ?, 'active')
+    `).run(careerId, yr, mo);
+    db.prepare(`
+      INSERT INTO trends (career_id, title, trend_type, target_genre, region, intensity, duration_months, months_remaining, start_year, start_month, status)
+      VALUES (?, 'Explosão Trap & Funk nos Reels', 'Trecho Curto', 'Trap', 'Brasil', 38, 3, 3, ?, ?, 'active')
+    `).run(careerId, yr, mo);
+  }
+
+  // Ensure catalog_sync_state exists
+  db.prepare(`
+    INSERT OR IGNORE INTO catalog_sync_state (
+      career_id, status, total_target, processed_count, imported_count, spotify_configured
+    ) VALUES (?, 'idle', 1000, 0, 0, ?)
+  `).run(
+    careerId,
+    process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET ? 1 : 0
+  );
+}
+
+export function seedCareerWorld(
+  careerId: number,
+  labelId: number,
+  startYear: number,
+  startMonth: number,
+  labelName: string,
+  labelBalance: number,
+  labelCountry: string
+): void {
+  const compIdByKey = ensureRealCompetitorLabelsForCareer(careerId);
 
   const insertArtist = db.prepare(`
     INSERT INTO artists (
       career_id, stage_name, real_name, photo_url, nationality, genres_json,
-      popularity_overall, popularity_national, popularity_international,
-      talent, potential, reputation, fan_engagement, market_value,
-      career_earnings, career_history_json, label_id, competitor_label_id, status, is_custom
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      popularity_overall, popularity_global, popularity_national, popularity_international,
+      popularity_regional, popularity_recent, popularity_historical,
+      talent, potential, reputation, fan_engagement,
+      public_recognition, commercial_relevance, catalog_strength,
+      trend_score, trend_reason, market_tier, market_value,
+      career_earnings, career_history_json, label_id, competitor_label_id, status, is_custom,
+      bio, artist_type, source_attribution, estimated_data_notes, is_real,
+      cultural_relevance, commercial_potential, genre_influence_json,
+      contract_status_type, current_imprint, contract_months_remaining, switch_interest,
+      negotiation_status, chart_rank, source_updated_at, label_history_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, 0, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, datetime('now'), ?)
   `);
 
-  const artistIds: number[] = [];
-  for (const a of SEED_ARTISTS) {
-    const compId = a.competitorIndex !== null ? compIds[a.competitorIndex] : null;
+  const insertExtId = db.prepare(`
+    INSERT OR IGNORE INTO artist_external_ids (career_id, artist_id, provider, external_id, external_url)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const insertGenre = db.prepare(`
+    INSERT OR IGNORE INTO artist_genres (career_id, artist_id, genre)
+    VALUES (?, ?, ?)
+  `);
+
+  const insertStats = db.prepare(`
+    INSERT OR IGNORE INTO artist_career_stats (
+      career_id, artist_id, total_simulated_streams, total_simulated_sales, total_simulated_revenue,
+      peak_chart_position, awards_count, popularity_history_json, updated_year, updated_month
+    ) VALUES (?, ?, 0, 0, 0, NULL, 0, ?, ?, ?)
+  `);
+
+  const labelDefByKey = new Map(REAL_LABELS_CATALOG.map((l) => [l.key, l]));
+
+  for (const a of SEED_REAL_ARTISTS) {
+    const compId = a.real_label_key ? compIdByKey.get(a.real_label_key) || null : null;
+    const labelDef = a.real_label_key ? labelDefByKey.get(a.real_label_key) : undefined;
     const status = compId ? 'signed_competitor' : 'free_agent';
-    const history = JSON.stringify([
-      {
-        year: startYear - 1,
-        month: 6,
-        event: compId ? `Assinou contrato com ${SEED_COMPETITORS[a.competitorIndex!].name}` : 'Ganhou destaque independente na cena local',
-      },
-    ]);
+    const imprint = labelDef ? labelDef.name : '';
+    const history = compId && labelDef
+      ? [{ year: startYear, month: startMonth, event: `Vínculo catalogado com ${labelDef.name} (${labelDef.corporate_group})` }]
+      : [{ year: startYear, month: startMonth, event: 'Artista independente / disponível para negociação' }];
+
+    const labelHistory = labelDef
+      ? [{ label_name: labelDef.name, corporate_group: labelDef.corporate_group, relationship: a.contract_status_type, period: `Atual (${a.contract_months_remaining}m rest.)` }]
+      : [{ label_name: 'Independente', corporate_group: 'Independente', relationship: 'independent', period: 'Atual' }];
+
+    const profile = computeArtistPopularityProfile({
+      stageName: a.stage_name,
+      nationality: a.nationality,
+      genres: a.genres,
+      chartRank: a.chart_rank,
+      seedOverall: a.pop_overall,
+      seedNational: a.pop_nat,
+      seedInternational: a.pop_intl,
+      talent: a.talent,
+      potential: a.potential,
+      reputation: a.reputation,
+      engagement: a.engagement,
+      culturalRelevance: a.cultural_relevance,
+      existingCommercialRelevance: a.commercial_relevance,
+      existingCatalogStrength: a.catalog_strength,
+      trendScore: a.trend_score,
+      trendReason: a.trend_reason,
+      hasRealLabel: Boolean(compId),
+      labelSizeTier: labelDef?.size_tier || 1,
+      sourcesCount: a.mbid || a.deezer_id ? 2 : 1,
+    });
+
+    const genreInf: Record<string, number> = {};
+    a.genres.forEach((g, idx) => {
+      genreInf[g] = Math.max(40, Math.min(98, profile.popularity_overall - idx * 8));
+    });
+
     const res = insertArtist.run(
       careerId,
       a.stage_name,
       a.real_name,
-      a.photo_url,
+      '',
       a.nationality,
       JSON.stringify(a.genres),
-      a.pop_overall,
-      a.pop_nat,
-      a.pop_intl,
+      profile.popularity_overall,
+      profile.popularity_global,
+      profile.popularity_national,
+      profile.popularity_international,
+      profile.popularity_regional,
+      profile.popularity_recent,
+      profile.popularity_historical,
       a.talent,
       a.potential,
       a.reputation,
-      a.engagement,
-      a.market_value,
-      compId ? Math.round(a.market_value * 0.45) : Math.round(a.market_value * 0.1),
-      history,
-      null,
+      profile.fan_engagement,
+      profile.public_recognition,
+      profile.commercial_relevance,
+      profile.catalog_strength,
+      profile.trend_score,
+      profile.trend_reason,
+      profile.market_tier,
+      profile.market_value,
+      JSON.stringify(history),
       compId,
-      status
+      status,
+      '',
+      a.artist_type,
+      a.mbid || a.deezer_id ? 'Catálogo Real Verificado · MusicBrainz · Deezer API' : 'Catálogo Real Verificado · Dados Catalogados',
+      profile.estimated_data_notes,
+      profile.cultural_relevance,
+      profile.commercial_relevance,
+      JSON.stringify(genreInf),
+      a.contract_status_type,
+      imprint,
+      a.contract_months_remaining,
+      a.switch_interest,
+      a.chart_rank,
+      JSON.stringify(labelHistory)
     );
-    artistIds.push(Number(res.lastInsertRowid));
+    const artistId = Number(res.lastInsertRowid);
+
+    if (a.mbid) {
+      insertExtId.run(careerId, artistId, 'musicbrainz', a.mbid, `https://musicbrainz.org/artist/${a.mbid}`);
+    }
+    if (a.deezer_id) {
+      insertExtId.run(careerId, artistId, 'deezer', a.deezer_id, `https://www.deezer.com/artist/${a.deezer_id}`);
+    }
+    for (const g of a.genres) {
+      insertGenre.run(careerId, artistId, g);
+    }
+    insertStats.run(
+      careerId,
+      artistId,
+      JSON.stringify([{ year: startYear, month: startMonth, popularity: profile.popularity_overall, trend: profile.trend_score }]),
+      startYear,
+      startMonth
+    );
   }
 
-  // Create initial competitor releases & tracks
-  const insertRel = db.prepare(`
-    INSERT INTO releases (
-      career_id, title, type, main_artist_id, featured_artists_json, label_id, competitor_label_id,
-      cover_url, genre, track_count, producers_json, release_year, release_month,
-      production_budget, marketing_budget, distributor, status, quality_score, hype_score,
-      total_streams, monthly_streams, digital_sales, total_revenue, certification
-    ) VALUES (?, ?, ?, ?, '[]', NULL, ?, ?, ?, ?, '["Studio Prime"]', ?, ?, 120000, 180000, 'GlobalStream Pro', 'released', ?, ?, ?, ?, ?, ?, ?)
-  `);
+  db.prepare('UPDATE labels SET history_json = ? WHERE id = ?').run(
+    JSON.stringify([{ year: startYear, month: startMonth, event: `${labelName} fundada em ${labelCountry}`, category: 'Fundação' }]),
+    labelId
+  );
 
-  const insertTrack = db.prepare(`
-    INSERT INTO tracks (
-      career_id, release_id, track_number, title, duration_sec, feat_artist_name,
-      quality_score, popularity, monthly_streams, total_streams, digital_sales, revenue, is_single
-    ) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const prevMonth = startMonth === 1 ? 12 : startMonth - 1;
-  const prevYear = startMonth === 1 ? startYear - 1 : startYear;
-
-  INITIAL_RELEASES.forEach((rel, idx) => {
-    const artistDef = SEED_ARTISTS[rel.artistIdx];
-    const artistId = artistIds[rel.artistIdx];
-    const compId = compIds[artistDef.competitorIndex!];
-    const trackCount = rel.type === 'album' ? 10 : rel.type === 'ep' ? 5 : 1;
-    const digitalSales = Math.round(rel.streams * 0.004);
-    const totalRev = Math.round(rel.streams * 0.0038 + digitalSales * 1.1);
-    const cert = rel.streams >= 25000000 ? 'Platina' : rel.streams >= 10000000 ? 'Ouro' : 'Nenhuma';
-    const cover = COVER_POOL[idx % COVER_POOL.length];
-
-    const resRel = insertRel.run(
-      careerId,
-      rel.title,
-      rel.type,
-      artistId,
-      compId,
-      cover,
-      rel.genre,
-      trackCount,
-      prevYear,
-      prevMonth,
-      rel.quality,
-      rel.hype,
-      rel.streams,
-      rel.monthly,
-      digitalSales,
-      totalRev,
-      cert
-    );
-    const releaseId = Number(resRel.lastInsertRowid);
-
-    for (let t = 1; t <= trackCount; t++) {
-      const share = t === 1 ? 0.34 : (0.66 / Math.max(1, trackCount - 1));
-      const tMonthly = Math.round(rel.monthly * share * (t === 1 ? 1.15 : 0.95));
-      const tTotal = Math.round(rel.streams * share);
-      const tSales = Math.round(tTotal * 0.0035);
-      const tRev = Math.round(tTotal * 0.0038);
-      const trackTitle = trackCount === 1 ? rel.title : t === 1 ? `${rel.title} (Lead Single)` : `${rel.title} — Faixa ${t}`;
-      insertTrack.run(
-        careerId,
-        releaseId,
-        t,
-        trackTitle,
-        180 + ((t * 17) % 65),
-        Math.min(98, rel.quality + (t === 1 ? 4 : -((t * 3) % 9))),
-        Math.min(95, artistDef.pop_overall - (t === 1 ? 0 : t * 2)),
-        tMonthly,
-        tTotal,
-        tSales,
-        tRev,
-        t === 1 ? 1 : 0
-      );
-    }
-  });
-
-  // Seed initial rankings across 6 charts
+  ensureExpansionWorldData(careerId);
   buildInitialRankings(careerId, startYear, startMonth);
 
-  // Initial monthly stat snapshot
   db.prepare(`
     INSERT INTO monthly_stats (
       career_id, year, month, label_balance, label_equity, revenue, expenses, profit,
@@ -581,7 +1566,6 @@ export function seedCareerWorld(careerId: number, labelId: number, startYear: nu
     ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 20)
   `).run(careerId, startYear, startMonth, labelBalance, labelBalance);
 
-  // Initial News
   const insertNews = db.prepare(`
     INSERT INTO news (career_id, year, month, headline, summary, category, impact_type, related_artist_id, related_release_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)
@@ -591,7 +1575,7 @@ export function seedCareerWorld(careerId: number, labelId: number, startYear: nu
     startYear,
     startMonth,
     `${labelName} inaugura operações em ${labelCountry}`,
-    `Uma nova gravadora entra oficialmente no mercado fonográfico com foco em desenvolvimento artístico, lançamentos estratégicos e expansão global.`,
+    `Uma nova gravadora entra oficialmente na disputa com Universal, Sony, Warner e selos independentes reais.`,
     'Mercado',
     'positive'
   );
@@ -599,43 +1583,25 @@ export function seedCareerWorld(careerId: number, labelId: number, startYear: nu
     careerId,
     startYear,
     startMonth,
-    `Apex Global Records lidera paradas com Aria Vance`,
-    `O álbum "Velvet Horizon" segue dominando o Billboard 200 e atrai atenção da imprensa internacional.`,
-    'Rankings',
+    `Mercado Musical aberto com gravadoras e artistas reais`,
+    `Negocie com artistas livres, acompanhe contratos prestes a vencer ou proponha compra de passe junto às grandes gravadoras.`,
+    'Mercado',
     'neutral'
+  );
+
+  db.prepare(`
+    INSERT INTO notifications (career_id, year, month, category, title, message, severity, is_read, action_tab)
+    VALUES (?, ?, ?, 'Bem-vindo', ?, ?, 'info', 0, 'market')
+  `).run(
+    careerId,
+    startYear,
+    startMonth,
+    `Operações iniciadas: ${labelName}`,
+    'Explore o Mercado Musical, sincronize o catálogo Top 1.000 de artistas reais e assine seus primeiros talentos.',
   );
 }
 
 export function buildInitialRankings(careerId: number, year: number, month: number): void {
-  const tracks = db.prepare(`
-    SELECT t.id, t.title, t.monthly_streams, t.quality_score, a.stage_name as artist_name, a.nationality,
-           COALESCE(l.name, c.name, 'Independente') as label_name, r.genre
-    FROM tracks t
-    JOIN releases r ON r.id = t.release_id
-    JOIN artists a ON a.id = r.main_artist_id
-    LEFT JOIN labels l ON l.id = r.label_id
-    LEFT JOIN competitor_labels c ON c.id = r.competitor_label_id
-    WHERE t.career_id = ? AND r.status = 'released'
-    ORDER BY t.monthly_streams DESC
-  `).all(careerId) as Array<{
-    id: number; title: string; monthly_streams: number; quality_score: number;
-    artist_name: string; nationality: string; label_name: string; genre: string;
-  }>;
-
-  const releases = db.prepare(`
-    SELECT r.id, r.title, r.monthly_streams, r.total_streams, r.digital_sales,
-           a.stage_name as artist_name, COALESCE(l.name, c.name, 'Independente') as label_name
-    FROM releases r
-    JOIN artists a ON a.id = r.main_artist_id
-    LEFT JOIN labels l ON l.id = r.label_id
-    LEFT JOIN competitor_labels c ON c.id = r.competitor_label_id
-    WHERE r.career_id = ? AND r.status = 'released' AND r.type != 'single'
-    ORDER BY (r.monthly_streams + r.digital_sales * 150) DESC
-  `).all(careerId) as Array<{
-    id: number; title: string; monthly_streams: number; total_streams: number; digital_sales: number;
-    artist_name: string; label_name: string;
-  }>;
-
   const artists = db.prepare(`
     SELECT a.id, a.stage_name, a.popularity_overall, a.fan_engagement,
            COALESCE(l.name, c.name, 'Independente') as label_name
@@ -644,41 +1610,34 @@ export function buildInitialRankings(careerId: number, year: number, month: numb
     LEFT JOIN competitor_labels c ON c.id = a.competitor_label_id
     WHERE a.career_id = ?
     ORDER BY (a.popularity_overall * 1000 + a.fan_engagement * 500) DESC
-    LIMIT 20
+    LIMIT 25
   `).all(careerId) as Array<{
     id: number; stage_name: string; popularity_overall: number; fan_engagement: number; label_name: string;
   }>;
 
   const insertRank = db.prepare(`
     INSERT INTO rankings (
-      career_id, chart_name, year, month, position, prev_position,
+      career_id, chart_name, year, month, position, prev_position, peak_position, months_on_chart,
       entity_type, entity_id, entity_name, artist_name, label_name, score, streams_or_sales
-    ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  tracks.slice(0, 20).forEach((t, i) => {
-    insertRank.run(careerId, 'Billboard Hot 100', year, month, i + 1, 'track', t.id, t.title, t.artist_name, t.label_name, t.monthly_streams, t.monthly_streams);
-    insertRank.run(careerId, 'Spotify Global', year, month, i + 1, 'track', t.id, t.title, t.artist_name, t.label_name, t.monthly_streams, t.monthly_streams);
-  });
-
-  const brTracks = [...tracks].sort((a, b) => {
-    const aBr = a.nationality === 'Brasil' ? 2.4 : 1;
-    const bBr = b.nationality === 'Brasil' ? 2.4 : 1;
-    return (b.monthly_streams * bBr) - (a.monthly_streams * aBr);
-  });
-  brTracks.slice(0, 20).forEach((t, i) => {
-    const score = Math.round(t.monthly_streams * (t.nationality === 'Brasil' ? 1.8 : 0.7));
-    insertRank.run(careerId, 'Spotify Brasil', year, month, i + 1, 'track', t.id, t.title, t.artist_name, t.label_name, score, score);
-    insertRank.run(careerId, 'Ranking Nacional', year, month, i + 1, 'track', t.id, t.title, t.artist_name, t.label_name, score, score);
-  });
-
-  releases.slice(0, 20).forEach((r, i) => {
-    const score = r.monthly_streams + r.digital_sales * 150;
-    insertRank.run(careerId, 'Billboard 200', year, month, i + 1, 'release', r.id, r.title, r.artist_name, r.label_name, score, r.monthly_streams);
-  });
-
-  artists.slice(0, 20).forEach((a, i) => {
+  artists.forEach((a, i) => {
     const score = a.popularity_overall * 1000 + a.fan_engagement * 500;
-    insertRank.run(careerId, 'Top Artistas', year, month, i + 1, 'artist', a.id, a.stage_name, a.stage_name, a.label_name, score, a.popularity_overall);
+    insertRank.run(
+      careerId,
+      'Top Artistas',
+      year,
+      month,
+      i + 1,
+      i + 1,
+      'artist',
+      a.id,
+      a.stage_name,
+      a.stage_name,
+      a.label_name,
+      score,
+      a.popularity_overall
+    );
   });
 }

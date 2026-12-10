@@ -87,12 +87,15 @@ export function MediaAvatar({ src, name, size = 'md', shape = 'circle' }: MediaA
 
   if (src) {
     return (
-      <div className={`${sizeClass} ${radiusClass} relative shrink-0 overflow-hidden border border-slate-800 bg-[#141928]`}>
+      <div
+        className={`${sizeClass} ${radiusClass} relative flex shrink-0 items-center justify-center overflow-hidden border border-slate-800 bg-gradient-to-br from-violet-950/80 via-[#131829] to-blue-950/70 font-display font-semibold text-slate-200`}
+      >
+        <span aria-hidden="true">{initials}</span>
         <img
           src={src}
           alt={name}
           referrerPolicy="no-referrer"
-          className="h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover"
           onError={(e) => {
             (e.currentTarget as HTMLImageElement).style.display = 'none';
           }}

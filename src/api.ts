@@ -1,4 +1,17 @@
-import type { CareerState, MonthlyReport } from './types';
+import type {
+  ArtistProfileResponse,
+  CareerDifficulty,
+  CareerState,
+  CatalogSyncState,
+  CompetitorLabel,
+  EmployeeCandidate,
+  MarketNegotiation,
+  MarketTransfer,
+  MonthlyReport,
+  PaginatedMarketArtistsResponse,
+  RealArtistSearchResult,
+  RealLabelProfileResponse,
+} from './types';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -26,6 +39,7 @@ export interface CareerSummary {
   equity: number;
   reputation: number;
   prestige_tier: string;
+  difficulty?: CareerDifficulty;
 }
 
 export const api = {
@@ -40,12 +54,55 @@ export const api = {
     foundedYear: number;
     startingCapital: number;
     genres: string[];
+    difficulty?: CareerDifficulty;
   }) => request<CareerState>('/api/careers', { method: 'POST', body: JSON.stringify(payload) }),
   getCareerState: (careerId: number) => request<CareerState>(`/api/careers/${careerId}/state`),
   deleteCareer: (careerId: number) => request<{ ok: boolean }>(`/api/careers/${careerId}`, { method: 'DELETE' }),
 
-  createArtist: (careerId: number, payload: any) =>
-    request<CareerState>(`/api/careers/${careerId}/artists`, { method: 'POST', body: JSON.stringify(payload) }),
+  searchRealArtists: (query: string, careerId: number) =>
+    request<RealArtistSearchResult[]>(
+      `/api/music/search?q=${encodeURIComponent(query)}&careerId=${careerId}`
+    ),
+
+  importRealArtist: (careerId: number, candidate: RealArtistSearchResult) =>
+    request<{
+      state: CareerState;
+      importedArtistId: number;
+      discographySummary: { addedReleases: number; updatedReleases: number; totalReleases: number };
+    }>(`/api/careers/${careerId}/artists/import`, {
+      method: 'POST',
+      body: JSON.stringify({
+        stageName: candidate.stage_name,
+        realName: candidate.real_name,
+        nationality: candidate.nationality,
+        genres: candidate.genres,
+        photoUrl: candidate.photo_url,
+        description: candidate.description,
+        artistType: candidate.artist_type,
+        popularityHint: candidate.popularity_hint,
+        externalIds: candidate.external_ids,
+      }),
+    }),
+
+  getArtistProfile: (
+    careerId: number,
+    artistId: number,
+    params: { page?: number; pageSize?: number; releaseType?: string } = {}
+  ) => {
+    const qs = new URLSearchParams({
+      page: String(params.page || 1),
+      pageSize: String(params.pageSize || 10),
+      releaseType: params.releaseType || 'all',
+    });
+    return request<ArtistProfileResponse>(`/api/careers/${careerId}/artists/${artistId}?${qs.toString()}`);
+  },
+
+  refreshArtistDiscography: (careerId: number, artistId: number) =>
+    request<{
+      profile: ArtistProfileResponse;
+      summary: { addedReleases: number; updatedReleases: number; totalReleases: number };
+      state: CareerState;
+    }>(`/api/careers/${careerId}/artists/${artistId}/refresh-discography`, { method: 'POST' }),
 
   signContract: (careerId: number, payload: any) =>
     request<CareerState>(`/api/careers/${careerId}/contracts/sign`, { method: 'POST', body: JSON.stringify(payload) }),
@@ -125,6 +182,121 @@ export const api = {
       body: JSON.stringify({ name, focusGenre }),
     }),
 
+  // Phase 3 endpoints
+  listEmployeeCandidates: () => request<EmployeeCandidate[]>('/api/employees/candidates'),
+
+  hireEmployee: (careerId: number, candidateKey: string) =>
+    request<CareerState>(`/api/careers/${careerId}/employees/hire`, {
+      method: 'POST',
+      body: JSON.stringify({ candidateKey }),
+    }),
+
+  trainEmployee: (careerId: number, empId: number) =>
+    request<CareerState>(`/api/careers/${careerId}/employees/${empId}/train`, { method: 'POST' }),
+
+  dismissEmployee: (careerId: number, empId: number) =>
+    request<CareerState>(`/api/careers/${careerId}/employees/${empId}`, { method: 'DELETE' }),
+
+  pitchToPlaylist: (careerId: number, playlistId: number, trackId: number) =>
+    request<CareerState>(`/api/careers/${careerId}/playlists/${playlistId}/pitch`, {
+      method: 'POST',
+      body: JSON.stringify({ trackId }),
+    }),
+
+  resolveCrisis: (careerId: number, crisisId: number, choice: 'positive_campaign' | 'pr_statement' | 'settle') =>
+    request<CareerState>(`/api/careers/${careerId}/crises/${crisisId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ choice }),
+    }),
+
+  respondTransferOffer: (careerId: number, offerId: number, accept: boolean) =>
+    request<CareerState>(`/api/careers/${careerId}/transfers/${offerId}/respond`, {
+      method: 'POST',
+      body: JSON.stringify({ accept }),
+    }),
+
+  buyCatalog: (careerId: number, catalogId: number) =>
+    request<CareerState>(`/api/careers/${careerId}/catalogs/${catalogId}/buy`, { method: 'POST' }),
+
+  sellReleaseCatalog: (careerId: number, releaseId: number) =>
+    request<CareerState>(`/api/careers/${careerId}/catalogs/sell-release`, {
+      method: 'POST',
+      body: JSON.stringify({ releaseId }),
+    }),
+
+  acquireCompetitor: (careerId: number, competitorId: number) =>
+    request<CareerState>(`/api/careers/${careerId}/expand/acquire-competitor`, {
+      method: 'POST',
+      body: JSON.stringify({ competitorId }),
+    }),
+
+  markAllNotificationsRead: (careerId: number) =>
+    request<CareerState>(`/api/careers/${careerId}/notifications/read-all`, { method: 'POST' }),
+
   advanceMonth: (careerId: number) =>
     request<{ report: MonthlyReport; state: CareerState }>(`/api/careers/${careerId}/advance-month`, { method: 'POST' }),
+
+  // Mercado Musical, Top 1000 Sync, Real Labels & Negotiations
+  getMarketArtists: (
+    careerId: number,
+    params: {
+      tab?: string;
+      search?: string;
+      genre?: string;
+      nationality?: string;
+      labelId?: number;
+      corporateGroup?: string;
+      contractStatusType?: string;
+      artistType?: string;
+      minPop?: number;
+      maxPop?: number;
+      sort?: string;
+      page?: number;
+      pageSize?: number;
+    } = {}
+  ) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '' && v !== 0) {
+        qs.set(k, String(v));
+      }
+    });
+    return request<PaginatedMarketArtistsResponse>(`/api/careers/${careerId}/market/artists?${qs.toString()}`);
+  },
+
+  getMarketLabels: (careerId: number) =>
+    request<{ labels: CompetitorLabel[] }>(`/api/careers/${careerId}/market/labels`),
+
+  getMarketLabelProfile: (careerId: number, labelId: number) =>
+    request<RealLabelProfileResponse>(`/api/careers/${careerId}/market/labels/${labelId}`),
+
+  getMarketSyncStatus: (careerId: number) =>
+    request<CatalogSyncState>(`/api/careers/${careerId}/market/sync-status`),
+
+  syncTop1000Batch: (careerId: number, payload: { batchSize?: number; targetTotal?: number; reset?: boolean } = {}) =>
+    request<{ syncState: CatalogSyncState; state: CareerState }>(`/api/careers/${careerId}/market/sync-top-1000`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getMarketTransfers: (careerId: number) =>
+    request<MarketTransfer[]>(`/api/careers/${careerId}/market/transfers`),
+
+  getNegotiations: (careerId: number) =>
+    request<MarketNegotiation[]>(`/api/careers/${careerId}/negotiations`),
+
+  submitNegotiation: (careerId: number, payload: any) =>
+    request<{ negotiation: MarketNegotiation; state: CareerState }>(`/api/careers/${careerId}/negotiations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  respondNegotiation: (careerId: number, negId: number, payload: any) =>
+    request<{ negotiation?: MarketNegotiation; state: CareerState }>(
+      `/api/careers/${careerId}/negotiations/${negId}/respond`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 };

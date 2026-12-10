@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Disc3, Megaphone, Plus, Trash2, X } from 'lucide-react';
+import { Disc3, ListMusic, Megaphone, Plus, Trash2, X } from 'lucide-react';
 import type { CareerState, Release, ReleaseType } from '../types';
 import {
   COVER_PRESETS,
@@ -18,6 +18,7 @@ interface ReleasesViewProps {
   onUpdateReleaseStatus: (releaseId: number, status: string) => Promise<void>;
   onCreateCampaign: (payload: any) => Promise<void>;
   onPromoteTrack: (trackId: number) => Promise<void>;
+  onPitchPlaylist: (playlistId: number, trackId: number) => Promise<void>;
 }
 
 const RELEASE_TYPES: Array<{ id: ReleaseType; label: string; defaultTracks: number }> = [
@@ -29,20 +30,57 @@ const RELEASE_TYPES: Array<{ id: ReleaseType; label: string; defaultTracks: numb
   { id: 'compilation', label: 'Compilação', defaultTracks: 12 },
 ];
 
-const CAMPAIGN_TYPES = [
-  'Publicidade Digital',
-  'Redes Sociais & Viral',
-  'Videoclipe Oficial',
-  'Entrevistas & Imprensa',
-  'Parceria Promocional',
-  'Estratégia de Lançamento 360',
+const CAMPAIGN_CHANNELS: Array<{
+  id: 'marketing' | 'radio' | 'media';
+  label: string;
+  types: string[];
+}> = [
+  {
+    id: 'marketing',
+    label: 'Marketing Digital & Viral',
+    types: [
+      'Publicidade Digital',
+      'Redes Sociais & Viral',
+      'Videoclipe Oficial',
+      'Estratégia de Lançamento 360',
+    ],
+  },
+  {
+    id: 'radio',
+    label: 'Rádio Nacional & Internacional',
+    types: [
+      'Jabá & Programação FM Nacional',
+      'Circuito Pop/Urban Rádio EUA & Europa',
+      'Estreia Simultânea em Redes de Rádio',
+    ],
+  },
+  {
+    id: 'media',
+    label: 'Mídia: TV, Podcasts & Imprensa',
+    types: [
+      'Entrevistas & Imprensa Musical',
+      'Participação em Podcasts & Programas de TV',
+      'Capa de Revista & Documentário Curto',
+    ],
+  },
 ];
 
 const LAUNCH_STRATEGIES = [
-  'Campanha Tradicional',
-  'Single Prévia + Álbum',
+  'Lançamento Completo Tradicional',
   'Surpresa (Shadow Drop)',
-  'Campanha Massiva Global',
+  'Singles Antes do Álbum',
+  'Dividido em Partes (Volumes)',
+  'Edição Deluxe',
+  'Álbum Colaborativo',
+  'Relançamento Comemorativo',
+];
+
+const VISUAL_IDENTITIES = [
+  'Minimalista Contemporâneo',
+  'Neon Noir Futurista',
+  'Analógico Retrô 70s/80s',
+  'Editorial Alta-Costura',
+  'Urbano Street & Grafite',
 ];
 
 export function ReleasesView({
@@ -51,12 +89,29 @@ export function ReleasesView({
   onUpdateReleaseStatus,
   onCreateCampaign,
   onPromoteTrack,
+  onPitchPlaylist,
 }: ReleasesViewProps) {
   const roster = useMemo(() => state.artists.filter((a) => a.label_id === state.label.id), [state.artists, state.label.id]);
   const playerReleases = useMemo(
     () => state.releases.filter((r) => r.label_id === state.label.id),
     [state.releases, state.label.id]
   );
+
+  const playerReleasedTracks = useMemo(() => {
+    const out: Array<{ id: number; title: string; artistName: string; releaseTitle: string }> = [];
+    for (const rel of playerReleases) {
+      if (rel.status !== 'released') continue;
+      for (const tr of rel.tracks || []) {
+        out.push({
+          id: tr.id,
+          title: tr.title,
+          artistName: rel.main_artist_name || '',
+          releaseTitle: rel.title,
+        });
+      }
+    }
+    return out;
+  }, [playerReleases]);
 
   const [showNewRelease, setShowNewRelease] = useState(false);
   const [showNewCampaign, setShowNewCampaign] = useState(false);
@@ -70,6 +125,11 @@ export function ReleasesView({
   const [genre, setGenre] = useState('Pop');
   const [coverUrl, setCoverUrl] = useState(COVER_PRESETS[0].url);
   const [producers, setProducers] = useState('Estúdio Interno');
+  const [songwriters, setSongwriters] = useState('');
+  const [concept, setConcept] = useState('');
+  const [visualIdentity, setVisualIdentity] = useState(VISUAL_IDENTITIES[0]);
+  const [collabFee, setCollabFee] = useState(0);
+  const [collabRevSplit, setCollabRevSplit] = useState(15);
   const [relYear, setRelYear] = useState(state.career.current_year);
   const [relMonth, setRelMonth] = useState(
     state.career.current_month === 12 ? 1 : state.career.current_month + 1
@@ -84,10 +144,17 @@ export function ReleasesView({
   // Marketing campaign form
   const [campArtistId, setCampArtistId] = useState<number>(roster[0]?.id || 0);
   const [campReleaseId, setCampReleaseId] = useState<string>('');
-  const [campType, setCampType] = useState(CAMPAIGN_TYPES[0]);
+  const [campChannel, setCampChannel] = useState<'marketing' | 'radio' | 'media'>('marketing');
+  const [campType, setCampType] = useState(CAMPAIGN_CHANNELS[0].types[0]);
+  const [campRegion, setCampRegion] = useState('Nacional');
   const [campTitle, setCampTitle] = useState('');
   const [campBudget, setCampBudget] = useState(35000);
   const [campDuration, setCampDuration] = useState(2);
+
+  // Playlist pitching state
+  const [pitchTrackId, setPitchTrackId] = useState<number>(0);
+  const [pitchBusyId, setPitchBusyId] = useState<number | null>(null);
+  const [pitchFeedback, setPitchFeedback] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -116,14 +183,15 @@ export function ReleasesView({
     setBusy(true);
     try {
       const targetArtistId = mainArtistId || roster[0]?.id;
+      const featuredArr = featInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
       await onCreateRelease({
         title,
         type: relType,
         mainArtistId: targetArtistId,
-        featuredArtists: featInput
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
+        featuredArtists: featuredArr,
         coverUrl,
         genre,
         tracks,
@@ -131,6 +199,20 @@ export function ReleasesView({
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
+        songwriters: songwriters
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        concept: concept.trim(),
+        visualIdentity,
+        collabTerms:
+          featuredArr.length > 0
+            ? {
+                artist_name: featuredArr[0],
+                fee: Math.max(0, collabFee),
+                rev_split: Math.max(0, Math.min(50, collabRevSplit)) / 100,
+              }
+            : {},
         releaseYear: relYear,
         releaseMonth: relMonth,
         productionBudget: prodBudget,
@@ -141,6 +223,9 @@ export function ReleasesView({
       });
       setShowNewRelease(false);
       setTitle('');
+      setConcept('');
+      setSongwriters('');
+      setCollabFee(0);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -157,6 +242,8 @@ export function ReleasesView({
         artistId: campArtistId || roster[0]?.id,
         releaseId: campReleaseId ? Number(campReleaseId) : null,
         campaignType: campType,
+        channelCategory: campChannel,
+        targetRegion: campRegion,
         title: campTitle || campType,
         budget: campBudget,
         durationMonths: campDuration,
@@ -167,6 +254,21 @@ export function ReleasesView({
       setError(err.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handlePitch = async (playlistId: number) => {
+    const chosenTrackId = pitchTrackId || playerReleasedTracks[0]?.id;
+    if (!chosenTrackId) return;
+    setPitchBusyId(playlistId);
+    setPitchFeedback('');
+    try {
+      await onPitchPlaylist(playlistId, chosenTrackId);
+      setPitchFeedback('Faixa enviada com sucesso para a curadoria da playlist.');
+    } catch (err: any) {
+      setPitchFeedback(err.message);
+    } finally {
+      setPitchBusyId(null);
     }
   };
 
@@ -293,7 +395,7 @@ export function ReleasesView({
                 <tr className="border-b border-slate-800 text-slate-400">
                   <th className="pb-2.5 font-medium">Campanha</th>
                   <th className="pb-2.5 font-medium">Artista / Projeto</th>
-                  <th className="pb-2.5 font-medium">Tipo</th>
+                  <th className="pb-2.5 font-medium">Canal / Região</th>
                   <th className="pb-2.5 font-medium text-right">Orçamento</th>
                   <th className="pb-2.5 font-medium text-right">Restante</th>
                   <th className="pb-2.5 font-medium text-right">Impacto</th>
@@ -307,7 +409,10 @@ export function ReleasesView({
                       {c.artist_name}
                       {c.release_title ? ` · ${c.release_title}` : ''}
                     </td>
-                    <td className="py-2.5 text-slate-400">{c.campaign_type}</td>
+                    <td className="py-2.5 text-slate-400">
+                      {c.campaign_type}
+                      {c.target_region ? ` (${c.target_region})` : ''}
+                    </td>
                     <td className="py-2.5 text-right font-mono text-slate-200 tabular-nums">{formatCurrency(c.budget)}</td>
                     <td className="py-2.5 text-right font-mono text-blue-300 tabular-nums">
                       {c.status === 'active' ? `${c.months_remaining}m` : 'Concluída'}
@@ -319,6 +424,83 @@ export function ReleasesView({
             </table>
           </div>
         )}
+      </section>
+
+      {/* Playlists & Curatorial Pitching */}
+      <section className="rounded-xl border border-slate-800 bg-[#101420] p-5 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <ListMusic className="h-4 w-4 text-blue-400" />
+            <div>
+              <h3 className="font-display text-sm font-semibold text-white">Playlists & Curadoria (Pitching)</h3>
+              <p className="text-xs text-slate-400">
+                Envie singles e faixas lançadas para playlists editoriais, independentes e de gênero para multiplicar streams.
+              </p>
+            </div>
+          </div>
+
+          {playerReleasedTracks.length > 0 && (
+            <select
+              value={pitchTrackId || playerReleasedTracks[0].id}
+              onChange={(e) => setPitchTrackId(Number(e.target.value))}
+              className="rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white max-w-xs"
+            >
+              {playerReleasedTracks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title} — {t.artistName}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {pitchFeedback && (
+          <div className="rounded-lg border border-blue-500/30 bg-blue-950/20 px-3.5 py-2 text-xs text-blue-200">
+            {pitchFeedback}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {state.playlists.map((pl) => {
+            const fee = Math.round(8000 + (pl.followers / 1000000) * 6500);
+            const selectedId = pitchTrackId || playerReleasedTracks[0]?.id;
+            const alreadyIn = Boolean(selectedId && pl.entries.some((e) => e.track_id === selectedId));
+            return (
+              <div key={pl.id} className="rounded-lg border border-slate-800 bg-[#0B0E17] p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-white">{pl.name}</p>
+                    <p className="text-slate-400">
+                      {pl.playlist_type} · {pl.genre} · {formatCompactNumber(pl.followers)} seguidores · Mín. {pl.min_popularity} pop
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={playerReleasedTracks.length === 0 || alreadyIn || pitchBusyId === pl.id}
+                    onClick={() => handlePitch(pl.id)}
+                    className="rounded-md bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500 disabled:opacity-40 whitespace-nowrap"
+                  >
+                    {alreadyIn ? 'Na Playlist' : pitchBusyId === pl.id ? 'Enviando...' : `Pitch (${formatCurrency(fee)})`}
+                  </button>
+                </div>
+                {pl.entries.length > 0 && (
+                  <div className="border-t border-slate-800/70 pt-2 text-[11px] text-slate-400 space-y-1">
+                    {pl.entries.slice(0, 3).map((en, i) => (
+                      <div key={i} className="flex items-center justify-between gap-2">
+                        <span className={en.is_player ? 'text-violet-300 font-medium truncate' : 'truncate'}>
+                          {en.track_title} — {en.artist_name}
+                        </span>
+                        <span className="font-mono text-slate-500 shrink-0">
+                          {formatMonthYear(en.added_year, en.added_month, true)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* Release Detail & Track-by-Track Performance Modal */}
@@ -379,6 +561,33 @@ export function ReleasesView({
                 <p className="font-mono text-sm font-bold text-violet-300">{selectedRelease.certification}</p>
               </div>
             </div>
+
+            {(selectedRelease.concept || selectedRelease.review_summary || (selectedRelease.country_certifications && Object.keys(selectedRelease.country_certifications).length > 0)) && (
+              <div className="mt-4 rounded-lg border border-slate-800 bg-[#0B0E17] p-3.5 text-xs space-y-1.5">
+                {selectedRelease.concept && (
+                  <p className="text-slate-300">
+                    <strong className="text-white">Conceito & Direção Visual:</strong> {selectedRelease.concept}
+                    {selectedRelease.visual_identity ? ` · ${selectedRelease.visual_identity}` : ''}
+                  </p>
+                )}
+                {selectedRelease.songwriters && selectedRelease.songwriters.length > 0 && (
+                  <p className="text-slate-400">
+                    <strong className="text-slate-200">Compositores:</strong> {selectedRelease.songwriters.join(', ')}
+                  </p>
+                )}
+                {selectedRelease.review_summary && (
+                  <p className="text-blue-200">{selectedRelease.review_summary}</p>
+                )}
+                {selectedRelease.country_certifications && Object.keys(selectedRelease.country_certifications).length > 0 && (
+                  <p className="text-emerald-300 font-mono">
+                    Certificações Internacionais:{' '}
+                    {Object.entries(selectedRelease.country_certifications)
+                      .map(([country, cert]) => `${country}: ${cert}`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
 
             {selectedRelease.status === 'released' && (selectedRelease.tracks || []).length > 1 && (
               <div className="mt-4 rounded-lg border border-slate-800 bg-[#0B0E17] p-4">
@@ -575,7 +784,7 @@ export function ReleasesView({
                       type="text"
                       value={featInput}
                       onChange={(e) => setFeatInput(e.target.value)}
-                      placeholder="Ex: Aria Vance, Mateo Solís"
+                      placeholder="Ex: Anitta, Alok, Bruno Mars"
                       className="flex-1 rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
                     />
                     <select
@@ -604,22 +813,85 @@ export function ReleasesView({
                     className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Compositores (vírgula)</label>
+                  <input
+                    type="text"
+                    value={songwriters}
+                    onChange={(e) => setSongwriters(e.target.value)}
+                    placeholder="Ex: Artista, Beatriz Salgado"
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Identidade Visual</label>
+                  <select
+                    value={visualIdentity}
+                    onChange={(e) => setVisualIdentity(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
+                  >
+                    {VISUAL_IDENTITIES.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">Estratégia de Lançamento</label>
-                <select
-                  value={launchStrategy}
-                  onChange={(e) => setLaunchStrategy(e.target.value)}
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
-                >
-                  {LAUNCH_STRATEGIES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Conceito do Projeto (opcional)</label>
+                  <input
+                    type="text"
+                    value={concept}
+                    onChange={(e) => setConcept(e.target.value)}
+                    placeholder="Ex: Trilogia noturna sobre metrópoles digitais"
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Estratégia de Lançamento</label>
+                  <select
+                    value={launchStrategy}
+                    onChange={(e) => setLaunchStrategy(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
+                  >
+                    {LAUNCH_STRATEGIES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+
+              {featInput.trim().length > 0 && (
+                <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-800 bg-[#0B0E17] p-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Cachê de Colaboração / Feat (USD)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={5000}
+                      value={collabFee}
+                      onChange={(e) => setCollabFee(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-800 bg-[#101420] px-3 py-1.5 font-mono text-xs text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Divisão de Receita Feat (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={collabRevSplit}
+                      onChange={(e) => setCollabRevSplit(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-800 bg-[#101420] px-3 py-1.5 font-mono text-xs text-white tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs text-slate-300 mb-1.5">Arte da Capa</label>
@@ -666,7 +938,7 @@ export function ReleasesView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Orç. Produção (R$)</label>
+                  <label className="block text-xs text-slate-400 mb-1">Orç. Produção (USD)</label>
                   <input
                     type="number"
                     min={5000}
@@ -677,7 +949,7 @@ export function ReleasesView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Verba Marketing (R$)</label>
+                  <label className="block text-xs text-slate-400 mb-1">Verba Marketing (USD)</label>
                   <input
                     type="number"
                     min={0}
@@ -748,7 +1020,7 @@ export function ReleasesView({
 
               <div className="flex items-center justify-between border-t border-slate-800 pt-3">
                 <span className="font-mono text-xs text-slate-400 tabular-nums">
-                  Custo total: {formatCurrency(prodBudget + mktBudget)}
+                  Custo total: {formatCurrency(prodBudget + mktBudget + (featInput.trim() ? collabFee : 0))}
                 </span>
                 <button
                   type="submit"
@@ -808,13 +1080,48 @@ export function ReleasesView({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Canal / Estratégia</label>
+                  <label className="block text-xs text-slate-300 mb-1">Categoria / Frente</label>
+                  <select
+                    value={campChannel}
+                    onChange={(e) => {
+                      const ch = e.target.value as 'marketing' | 'radio' | 'media';
+                      setCampChannel(ch);
+                      const preset = CAMPAIGN_CHANNELS.find((c) => c.id === ch);
+                      if (preset) setCampType(preset.types[0]);
+                    }}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
+                  >
+                    {CAMPAIGN_CHANNELS.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Região Alvo</label>
+                  <select
+                    value={campRegion}
+                    onChange={(e) => setCampRegion(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
+                  >
+                    <option value="Nacional">Nacional</option>
+                    <option value="América Latina">América Latina</option>
+                    <option value="América do Norte">América do Norte</option>
+                    <option value="Europa">Europa</option>
+                    <option value="Global">Global</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Ação Específica</label>
                   <select
                     value={campType}
                     onChange={(e) => setCampType(e.target.value)}
                     className="w-full rounded-lg border border-slate-800 bg-[#0B0E17] px-3 py-2 text-xs text-white"
                   >
-                    {CAMPAIGN_TYPES.map((ct) => (
+                    {(CAMPAIGN_CHANNELS.find((c) => c.id === campChannel)?.types || []).map((ct) => (
                       <option key={ct} value={ct}>
                         {ct}
                       </option>
@@ -834,7 +1141,7 @@ export function ReleasesView({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Investimento (R$)</label>
+                  <label className="block text-xs text-slate-300 mb-1">Investimento (USD)</label>
                   <input
                     type="number"
                     min={5000}
