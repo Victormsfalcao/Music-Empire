@@ -1,0 +1,8 @@
+{
+  "name": "Music Empire — Simulador de Gravadora",
+  "description": "Simulador estratégico singleplayer de gerenciamento de gravadora musical: contrate artistas, produza álbuns, lidere paradas globais, organize festivais e turnês.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
